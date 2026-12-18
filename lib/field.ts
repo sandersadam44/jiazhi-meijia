@@ -44,7 +44,9 @@ export function judgeField(input: EvalInput): FieldJudgement {
     } else {
       lines.push("已填主推价都高于 49.9 元，这组实况里还没看到 39.9/49.9 恶性低价。");
     }
-    if (input.ticket >= low * 0.85 && input.ticket <= high * 1.15) {
+    if (!(input.ticket > 0)) {
+      lines.push("本店客单价还没填，先不判断价带能不能打。");
+    } else if (input.ticket >= low * 0.85 && input.ticket <= high * 1.15) {
       lines.push(`本店客单 ${input.ticket} 元落在头部主推 ${low}–${high} 元附近，价带打得动。`);
     } else if (input.ticket > high * 1.15) {
       lines.push(`本店客单 ${input.ticket} 元高于头部主推 ${high} 元，团购价带偏高。`);

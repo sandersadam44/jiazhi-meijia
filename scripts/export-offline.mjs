@@ -33,15 +33,15 @@ const html = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
-<meta name="description" content="甲址离线示例包：美甲店找商圈、测点位、保本测算、对比踩点和周边可视化。当前是示例数据。">
-<title>甲址 · 美甲店商圈选址（示例数据）</title>
+<meta name="description" content="PandaJOJO热门商圈选址。未接通高德时不编造周边门店。">
+<title>PandaJOJO热门商圈选址</title>
 <style>
 ${css}
 </style>
 </head>
 <body>
 <div id="root"></div>
-<noscript>请用浏览器打开这个文件，并允许 JavaScript。这是甲址的离线示例包。</noscript>
+<noscript>请用浏览器打开这个文件，并允许 JavaScript。这是 PandaJOJO热门商圈选址。</noscript>
 <script>
 ${js}
 </script>
@@ -51,7 +51,7 @@ ${js}
 
 const artifactDir = "/opt/cursor/artifacts";
 fs.mkdirSync(artifactDir, { recursive: true });
-const fileName = "甲址-离线示例.html";
+const fileName = "PandaJOJO热门商圈选址.html";
 const artifact = path.join(artifactDir, fileName);
 fs.writeFileSync(artifact, html);
 fs.writeFileSync(path.join(outDir, "index.html"), html);

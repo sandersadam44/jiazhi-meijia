@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "甲址 · 美甲店商圈选址",
-  description: "面向全国省市区县的美甲店找商圈、测铺位、保本测算、多点对比和踩点清单。",
-  applicationName: "甲址",
+  title: "PandaJOJO热门商圈选址",
+  description: "给 Panda JOJO 招商顾问谈楼上店，也可转发给意向加盟商。只展示高德实测、顾问实录和财务公式。",
+  applicationName: "PandaJOJO热门商圈选址",
 };
 
 export const viewport: Viewport = {

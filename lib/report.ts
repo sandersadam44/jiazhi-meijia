@@ -19,7 +19,7 @@ export function buildReport(input: {
   const stamp = `${now.getFullYear()}-${`${now.getMonth() + 1}`.padStart(2, "0")}-${`${now.getDate()}`.padStart(2, "0")} ${`${now.getHours()}`.padStart(2, "0")}:${`${now.getMinutes()}`.padStart(2, "0")}`;
   const place = placeLine(input.list.place.province, input.list.place.city, input.list.place.district);
   const lines: string[] = [
-    `# 甲址选址简报 · ${place}`,
+    `# PandaJOJO热门商圈选址 · ${place}`,
     "",
     `- 生成时间：${stamp}`,
     `- 数据口径：${input.meta.amapConfigured ? "已配置高德，周边点只展示高德返回的名称和直线距离" : "未接通高德实测，只列公开商圈名录，不编造门店和画像"}。名录来自 Luoyun / 46319943/BusinessDistrict（Apache-2.0）。经营账来自填写的租金、客单和工位假设。`,

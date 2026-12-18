@@ -48,8 +48,7 @@ export interface SurroundReport {
   context: SurroundContext;
 }
 
-export const DIRECTORY_NOTE =
-  "当前未接通高德实测，以下仅展示公开商圈名录（来自 46319943/BusinessDistrict），不编造周边门店数和画像。可以直接做经营算账，并把美团/抖音上看到的数字填进实况。";
+export const DIRECTORY_NOTE = "未获取高德实测数据";
 
 export function unavailableSurround(center: string, note = DIRECTORY_NOTE): SurroundReport {
   return {
