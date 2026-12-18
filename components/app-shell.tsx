@@ -5,6 +5,7 @@ import { PandaPage } from "./panda-page";
 import { evaluate } from "../lib/model";
 import { customerMarkdown } from "../lib/share";
 import { emptyDraft, quoteDraft, type DealDraft } from "../lib/quote";
+import { customerProposalHtml, downloadProposal } from "../lib/proposal-html";
 import { loadState, saveState } from "../lib/storage";
 import type {
   Baseline,
@@ -277,7 +278,7 @@ export function AppShell({ boot }: { boot: BootPayload }) {
     );
   }
 
-  function addSpot(label: string, spotBaseline: Baseline, spotInputs: EvalInput, spotResult: EvalResult) {
+  function addSpot(label: string, spotBaseline: Baseline, spotInputs: EvalInput, spotResult: EvalResult, deal?: DealDraft) {
     const id = spotBaseline.circleId && spotInputs.address === spotBaseline.name ? spotBaseline.circleId : `${spotBaseline.district}-${label}`;
     const exists = spots.some((spot) => spot.id === id);
     if (!exists && spots.length >= 4) {
@@ -293,6 +294,7 @@ export function AppShell({ boot }: { boot: BootPayload }) {
       inputs: spotInputs,
       baseline: spotBaseline,
       result: spotResult,
+      deal,
     };
     setSpots((current) => {
       const index = current.findIndex((item) => item.id === id);
@@ -336,7 +338,23 @@ export function AppShell({ boot }: { boot: BootPayload }) {
       return;
     }
     const spotInputs = { ...currentInput(), rent: quote.rent };
-    addSpot(address.trim() || baseline.name, baseline, spotInputs, evaluate(baseline, spotInputs));
+    addSpot(address.trim() || baseline.name, baseline, spotInputs, evaluate(baseline, spotInputs), { ...draft });
+  }
+
+  function exportProposal() {
+    downloadProposal(
+      "PandaJOJO热门商圈选址-客户提案.html",
+      customerProposalHtml({
+        place: placeTitle(place),
+        circle: list.circles.find((item) => item.id === circleId)?.name ?? "",
+        address,
+        floor: draft.floor,
+        draft,
+        surround,
+        checks: checks[checkKey] ?? {},
+      }),
+    );
+    setToast("已下载离线提案");
   }
 
   async function copyShare() {
@@ -449,6 +467,9 @@ export function AppShell({ boot }: { boot: BootPayload }) {
       </div>
       <PandaPage
         placeLabel={placeTitle(place)}
+        geo={geo}
+        place={place}
+        onPlace={(next) => choosePlace(next)}
         circles={list.circles}
         circleId={circleId}
         address={address}
@@ -473,6 +494,7 @@ export function AppShell({ boot }: { boot: BootPayload }) {
         checks={checks[checkKey] ?? {}}
         onCheck={(id, checked) => setChecks((current) => ({ ...current, [checkKey]: { ...current[checkKey], [id]: checked } }))}
         onShare={() => void copyShare()}
+        onExport={exportProposal}
       />
       {toast ? <div className="toast">{toast}</div> : null}
       {modeOpen ? (

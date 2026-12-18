@@ -1,14 +1,31 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { useMemo, useState } from "react";
 import { CHECKS } from "../lib/checklist";
 import { diagnose } from "../lib/diagnosis";
 import { judgeField, VOLUME_BANDS } from "../lib/field";
 import { paybackLabel, percent, yuan } from "../lib/format";
-import { quoteDraft, type Audience, type DealDraft, type Quote } from "../lib/quote";
+import { assumptionLines, marginalDailyOrders, quoteDraft, uncalculated, type Audience, type DealDraft, type Quote } from "../lib/quote";
+import { nationNodes, poiKind, type SandKind, type SandNode } from "../lib/sand-nodes";
 import type { SurroundReport } from "../lib/surround-view";
 import { RADII, radiusLabel, within, type Radius } from "../lib/surround-view";
-import type { CircleCard, EvalInput, SavedSpot } from "../lib/types";
-import { useMemo, useState } from "react";
+import type { CircleCard, EvalInput, PlaceRef, Province, SavedSpot } from "../lib/types";
+
+const SandTable = dynamic(() => import("./sand-table").then((mod) => mod.SandTable), {
+  ssr: false,
+  loading: () => <p className="quiet">正在准备沙盘。</p>,
+});
+
+const POI_FILTERS: { kind: SandKind; label: string }[] = [
+  { kind: "office", label: "写字楼" },
+  { kind: "home", label: "公寓住宅" },
+  { kind: "mall", label: "商场" },
+  { kind: "campus", label: "高校" },
+  { kind: "metro", label: "地铁" },
+  { kind: "competitor", label: "美甲美睫" },
+  { kind: "transit", label: "其他交通" },
+];
 
 function fieldInput(draft: DealDraft): EvalInput {
   const price = (raw: string) => {
@@ -32,6 +49,9 @@ function fieldInput(draft: DealDraft): EvalInput {
 
 export function PandaPage({
   placeLabel,
+  geo,
+  place,
+  onPlace,
   circles,
   circleId,
   address,
@@ -49,8 +69,12 @@ export function PandaPage({
   checks,
   onCheck,
   onShare,
+  onExport,
 }: {
   placeLabel: string;
+  geo: Province[];
+  place: PlaceRef;
+  onPlace: (place: PlaceRef) => void;
   circles: CircleCard[];
   circleId?: string;
   address: string;
@@ -68,6 +92,7 @@ export function PandaPage({
   checks: Record<string, boolean>;
   onCheck: (id: string, checked: boolean) => void;
   onShare: () => void;
+  onExport: () => void;
 }) {
   const quote = useMemo(() => quoteDraft(draft), [draft]);
   const diagnosis = useMemo(() => diagnose(surround), [surround]);
@@ -75,10 +100,39 @@ export function PandaPage({
   const customer = view === "customer";
   const patch = (partial: Partial<DealDraft>) => onDraft({ ...draft, ...partial });
   const [radius, setRadius] = useState<Radius>(1000);
+  const [visual, setVisual] = useState<"sand" | "list">("sand");
+  const [hidden, setHidden] = useState<SandKind[]>([]);
   const listed = diagnosis.measured ? within(diagnosis.pois, radius) : [];
+  const country = useMemo(() => nationNodes(geo, place), [geo, place]);
+  const localNodes = useMemo(() => {
+    const origin = surround?.centerPoint;
+    if (!origin) return [];
+    return diagnosis.pois.flatMap((poi) => {
+      if (poi.lng === undefined || poi.lat === undefined) return [];
+      const kind = poiKind(poi.subtype, poi.group);
+      if (hidden.includes(kind)) return [];
+      const node: SandNode = {
+        id: poi.id,
+        kind,
+        label: poi.name,
+        detail: `${poi.subtype} · 直线 ${poi.distance} 米 · 高德实测`,
+        lng: poi.lng,
+        lat: poi.lat,
+      };
+      return [node];
+    });
+  }, [diagnosis.pois, hidden, surround?.centerPoint]);
 
   return (
-    <div className="flow">
+    <div className={customer ? "flow customer" : "flow"}>
+      <div className="switch" role="group" aria-label="呈现方式">
+        <button type="button" className={visual === "sand" ? "active" : ""} onClick={() => setVisual("sand")}>
+          3D 可视化
+        </button>
+        <button type="button" className={visual === "list" ? "active" : ""} onClick={() => setVisual("list")}>
+          极简列表
+        </button>
+      </div>
       <div className="switch" role="group" aria-label="视图">
         <button type="button" className={!customer ? "active" : ""} onClick={() => onView("internal")}>
           内部招商决策
@@ -96,18 +150,18 @@ export function PandaPage({
         <dl>
           <div>
             <dt>保本月营收</dt>
-            <dd>{quote.breakEvenRevenue === null ? "待填月租" : `${yuan(quote.breakEvenRevenue)} 元`}</dd>
-            <small>财务公式 · 月租 ÷ {percent(quote.contributionRate)}</small>
+            <dd>{quote.breakEvenRevenue === null ? uncalculated("月租") : `${yuan(quote.breakEvenRevenue)} 元`}</dd>
+            <small><Mark kind="估" />月租 ÷ {percent(quote.contributionRate)}</small>
           </div>
           <div>
             <dt>房租占比</dt>
-            <dd>{quote.rentRatio === null ? "待补营收" : percent(quote.rentRatio)}</dd>
-            <small>财务公式 · 健康线 10%</small>
+            <dd>{quote.rentRatio === null ? uncalculated("参考月营收") : percent(quote.rentRatio)}</dd>
+            <small><Mark kind="估" />健康线 10%</small>
           </div>
           <div>
             <dt>淡季 −30%</dt>
-            <dd>{quote.slowLoss === null ? "待补营收" : quote.slowLoss ? "不盈利" : "仍盈利"}</dd>
-            <small>{quote.slowProfit === null ? "财务公式" : `${yuan(quote.slowProfit)} 元 · 财务公式`}</small>
+            <dd>{quote.slowLoss === null ? uncalculated("参考月营收") : quote.slowLoss ? "不盈利" : "仍盈利"}</dd>
+            <small><Mark kind="估" />{quote.slowProfit === null ? "" : `${yuan(quote.slowProfit)} 元`}</small>
           </div>
         </dl>
       </section>
@@ -132,6 +186,20 @@ export function PandaPage({
           </select>
         </label>
         {circles.length === 0 ? <p className="quiet">这个区县的公开名录里没有商圈名。不编造商圈，可以直接写楼宇地址。</p> : null}
+        {visual === "sand" ? (
+          <>
+            <SandTable
+              mode="nation"
+              nodes={country}
+              focusId={`district:${place.district}`}
+              measured
+              onPick={(node) => {
+                if (node.place) onPlace(node.place);
+              }}
+            />
+            <p className="quiet">光柱位置是行政区中心，不是客流热力，也不是商场坐标。商圈名录没有单独经纬度，请在上面的列表里点名称。</p>
+          </>
+        ) : null}
         <div className="field-grid">
           <label className="field">
             楼宇 / 地址
@@ -146,11 +214,18 @@ export function PandaPage({
             <input inputMode="decimal" value={draft.area} placeholder="选填" onChange={(event) => patch({ area: event.target.value.replace(/[^\d.]/g, "") })} />
           </label>
           <label className="field">
-            月租（元）
-            <input inputMode="decimal" value={draft.rent} placeholder="参考 1000–3000" onChange={(event) => patch({ rent: event.target.value.replace(/[^\d.]/g, "") })} />
+            租金数字 <Mark kind="问" />
+            <input inputMode="decimal" value={draft.rent} placeholder={draft.rentUnit === "sqm-day" ? "元/㎡/天" : "参考 1000–3000 元/月"} onChange={(event) => patch({ rent: event.target.value.replace(/[^\d.]/g, "") })} />
+          </label>
+          <label className="field">
+            租金单位
+            <select value={draft.rentUnit} onChange={(event) => patch({ rentUnit: event.target.value === "sqm-day" ? "sqm-day" : "month" })}>
+              <option value="month">元/月</option>
+              <option value="sqm-day">元/㎡/天</option>
+            </select>
           </label>
         </div>
-        <p className="quiet">月租是顾问录入。写字楼/公寓常见 1000–3000 元，可改，不拿商场底商冒充。</p>
+        <p className="quiet">{quote.rentBasis} <Mark kind="问" /></p>
       </section>
 
       <section className="step" id="step-2">
@@ -167,6 +242,27 @@ export function PandaPage({
             <strong>未获取高德实测数据</strong>
             <p>这里不回退到示例门店，也不估算写字楼、公寓、地铁或美甲店数量。公开商圈名录只在上面的选点里，来源是 46319943/BusinessDistrict。</p>
           </div>
+        ) : null}
+        {visual === "sand" ? (
+          <>
+            <SandTable mode="local" nodes={localNodes} center={surround?.centerPoint ?? null} measured={diagnosis.measured} />
+            {diagnosis.measured ? (
+              <div className="types" role="group" aria-label="沙盘图层">
+                {POI_FILTERS.map((item) => (
+                  <button
+                    key={item.kind}
+                    type="button"
+                    className={hidden.includes(item.kind) ? "type-chip" : "type-chip active"}
+                    onClick={() =>
+                      setHidden((current) => (current.includes(item.kind) ? current.filter((kind) => kind !== item.kind) : [...current, item.kind]))
+                    }
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </>
         ) : null}
         {diagnosis.measured ? (
           <>
@@ -285,25 +381,47 @@ export function PandaPage({
           <button className="ghost" type="button" onClick={onShare}>
             复制客户提案
           </button>
+          {customer ? (
+            <button className="ghost" type="button" onClick={onExport}>
+              导出离线提案（HTML）
+            </button>
+          ) : null}
         </div>
+        {!customer ? <Ceiling quote={quote} draft={draft} onTarget={(paybackTarget) => patch({ paybackTarget })} /> : null}
+        {!customer ? (
+          <section className="ledger">
+            <h3>本案关键点 + 假设台账</h3>
+            {assumptionLines(draft, quote).map((line) => (
+              <p key={line} className="quiet">{line} <Mark kind="估" /></p>
+            ))}
+          </section>
+        ) : null}
       </section>
 
       <details className="step compare-drawer">
         <summary>对比栏 · {spots.length}/4</summary>
         {spots.length === 0 ? <p className="quiet">还没有点位。当前这一页算完后可以放进来，最多 4 个。</p> : null}
-        {spots.map((spot) => (
-          <div key={spot.id} className="spot-row">
-            <div>
-              <strong>{spot.label}</strong>
-              <p className="quiet">
-                月租 {yuan(spot.inputs.rent)} 元 · 保本 {yuan(spot.result.economics.breakEvenRevenueExUtility)} 元
-              </p>
+        {spots.map((spot, index) => {
+          const current = spot.deal ? quoteDraft(spot.deal) : null;
+          const previous = index > 0 && spots[index - 1]?.deal ? quoteDraft(spots[index - 1].deal!) : null;
+          return (
+            <div key={spot.id} className="spot-row">
+              <div>
+                <strong>{spot.label}</strong>
+                <p className="quiet">
+                  月租 {current?.rent === null || !current ? uncalculated("月租") : `${yuan(current.rent)} 元`}
+                  {" · "}
+                  保本 {current?.breakEvenRevenue === null || !current ? uncalculated("月租") : `${yuan(current.breakEvenRevenue)} 元`}
+                  <Mark kind="估" />
+                </p>
+                {current && previous ? <p className="quiet">{marginalDailyOrders(previous, current)} <Mark kind="估" /></p> : null}
+              </div>
+              <button className="texty" type="button" onClick={() => onRemove(spot.id)}>
+                移除
+              </button>
             </div>
-            <button className="texty" type="button" onClick={() => onRemove(spot.id)}>
-              移除
-            </button>
-          </div>
-        ))}
+          );
+        })}
       </details>
     </div>
   );
@@ -320,15 +438,15 @@ function Ledger({ quote, customer }: { quote: Quote; customer: boolean }) {
             <tr key={line.key}>
               <td>{line.label}</td>
               <td className="num">{percent(line.rate)}</td>
-              <td className="num">{line.amount === null ? "待补营收" : `${yuan(line.amount)} 元`}</td>
-              <td>财务公式</td>
+              <td className="num">{line.amount === null ? uncalculated("参考月营收") : `${yuan(line.amount)} 元`}</td>
+              <td><Mark kind="估" /></td>
             </tr>
           ))}
           <tr>
             <td>保本月营收（含水电前按月租）</td>
             <td />
-            <td className="num">{quote.breakEvenRevenue === null ? "—" : `${yuan(quote.breakEvenRevenue)} 元`}</td>
-            <td>财务公式</td>
+            <td className="num">{quote.breakEvenRevenue === null ? uncalculated("月租") : `${yuan(quote.breakEvenRevenue)} 元`}</td>
+            <td><Mark kind="估" /></td>
           </tr>
           <tr>
             <td>含水电保本月营收</td>
@@ -339,8 +457,8 @@ function Ledger({ quote, customer }: { quote: Quote; customer: boolean }) {
           <tr>
             <td>日保本单量</td>
             <td />
-            <td className="num">{quote.dailyBreakEven === null ? "待填客单价" : `${quote.dailyBreakEven} 单`}</td>
-            <td>财务公式</td>
+            <td className="num">{quote.dailyBreakEven === null ? uncalculated("客单价") : `${quote.dailyBreakEven} 单`}</td>
+            <td><Mark kind="估" /></td>
           </tr>
           <tr>
             <td>不含水电毛利</td>
@@ -370,8 +488,8 @@ function Ledger({ quote, customer }: { quote: Quote; customer: boolean }) {
             <tr>
               <td>街边底商保本月营收</td>
               <td />
-              <td className="num">{quote.streetBreakEven === null ? "—" : `${yuan(quote.streetBreakEven)} 元`}</td>
-              <td>顾问实录</td>
+              <td className="num">{quote.streetBreakEven === null ? uncalculated("街边月租") : `${yuan(quote.streetBreakEven)} 元`}</td>
+              <td><Mark kind="问" /></td>
             </tr>
           ) : null}
         </tbody>
@@ -381,6 +499,33 @@ function Ledger({ quote, customer }: { quote: Quote; customer: boolean }) {
         <p className="quiet">房租占营收 10% 且贡献率 25% 时，不含水电毛利率是 15%。当前不含水电毛利率 {percent(quote.grossMarginExUtility)}。</p>
       ) : null}
     </div>
+  );
+}
+
+function Mark({ kind }: { kind: "机" | "问" | "估" }) {
+  const label = kind === "机" ? "高德实测" : kind === "问" ? "顾问实录" : "模型公式";
+  return <sup className={`mark mark-${kind}`} title={label}>【{kind}】{label}</sup>;
+}
+
+function Ceiling({ quote, draft, onTarget }: { quote: Quote; draft: DealDraft; onTarget: (value: DealDraft["paybackTarget"]) => void }) {
+  return (
+    <section className="ledger">
+      <h3>极限月租 <Mark kind="估" /></h3>
+      <p>盈亏平衡极限月租 {quote.ceilingRent === null ? uncalculated("参考月营收或月水电物业") : `${yuan(quote.ceilingRent)} 元`}</p>
+      <label className="field">
+        目标回本月数
+        <select value={draft.paybackTarget} onChange={(event) => onTarget(event.target.value as DealDraft["paybackTarget"])}>
+          <option value="">不计算</option>
+          <option value="12">12 个月</option>
+          <option value="18">18 个月</option>
+          <option value="24">24 个月</option>
+        </select>
+      </label>
+      <p className={quote.paybackCeiling !== null && quote.paybackCeiling < 0 ? "negative" : ""}>
+        目标回本极限月租 {quote.paybackCeiling === null ? uncalculated("初始投入或目标回本月数") : `${yuan(quote.paybackCeiling)} 元`}
+      </p>
+      {quote.ceilingNegative ? <p className="negative">问题在营收预期或初始投入过高，而非租金本身。</p> : null}
+    </section>
   );
 }
 

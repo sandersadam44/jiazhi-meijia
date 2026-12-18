@@ -387,6 +387,11 @@ textarea { min-height: 76px; padding: 10px 12px; resize: vertical; }
 .stat.ok b { color: var(--good); }
 .split { margin-top: 8px; color: var(--muted); font-size: 12px; }
 .flow { display: flex; flex-direction: column; gap: 18px; margin-top: 8px; }
+.flow.customer { gap: 28px; }
+.flow.customer .step, .flow.customer .verdict { background: transparent; box-shadow: none; padding-left: 0; padding-right: 0; }
+.flow.customer .verdict b { font-weight: 500; letter-spacing: 0.16em; font-size: 34px; }
+.mark { font-size: 10px; letter-spacing: 0; color: #8d6840; margin-left: 4px; white-space: nowrap; }
+.negative { color: var(--bad); font-weight: 650; }
 .switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; position: sticky; top: 8px; z-index: 5; }
 .switch button { min-height: 48px; border: 0; border-radius: 14px; background: white; color: var(--muted); }
 .switch button.active { background: var(--ink); color: white; }
@@ -409,6 +414,12 @@ textarea { min-height: 76px; padding: 10px 12px; resize: vertical; }
 .poi-list { list-style: none; padding: 0; margin: 10px 0 0; display: flex; flex-direction: column; gap: 8px; }
 .poi-list li { display: flex; flex-direction: column; }
 .poi-list small { color: var(--muted); }
+.sand { position: relative; height: 340px; border-radius: 16px; overflow: hidden; background: #1c1714; margin: 8px 0 12px; }
+.sand-canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+.sand-tools { position: absolute; right: 10px; top: 10px; }
+.sand-note { position: absolute; left: 12px; right: 12px; bottom: 12px; margin: 0; color: #f4efe8; background: rgba(28, 23, 20, 0.72); padding: 8px 10px; border-radius: 10px; }
+.sand-popup { position: absolute; max-width: 220px; background: #fffdfb; color: var(--ink); border-radius: 12px; padding: 8px 10px; pointer-events: none; box-shadow: var(--shadow); }
+.sand-popup p { color: var(--muted); font-size: 12px; }
 @media (max-width: 720px) {
   .verdict dl { grid-template-columns: 1fr; }
   .verdict b { font-size: 24px; }
@@ -522,11 +533,8 @@ td.best { background: #f8eef0; box-shadow: inset 0 0 0 1.5px var(--rose); font-w
 @media (min-width: 980px) {
   body { background-attachment: fixed; }
   .app {
-    width: min(1180px, calc(100% - 48px));
-    display: grid;
-    grid-template-columns: 220px 1fr;
-    gap: 22px;
-    align-items: start;
+    width: min(980px, calc(100% - 48px));
+    display: block;
     padding-top: 28px;
     padding-bottom: 40px;
   }

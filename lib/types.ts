@@ -287,6 +287,7 @@ export interface SavedSpot {
   inputs: EvalInput;
   baseline: Baseline;
   result: EvalResult;
+  deal?: import("./quote").DealDraft;
 }
 
 export interface PersistedState {

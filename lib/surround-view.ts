@@ -15,6 +15,9 @@ export interface SurroundPoi {
   distance: number;
   minutes: number;
   angle: number;
+  /** 仅高德返回了坐标时才有，沙盘只用这个落点。 */
+  lng?: number;
+  lat?: number;
   ticket?: number;
   band?: PriceBandId;
   deal?: DealHeat;
@@ -42,6 +45,10 @@ export interface SurroundReport {
   /** 没有高德实测时为 true，此时不得填入编造的门店。 */
   unavailable?: boolean;
   center: string;
+  /** 高德地理编码得到的中心点。没有则沙盘不摆放周边建筑。 */
+  centerPoint?: { lng: number; lat: number } | null;
+  /** 某一类检索的 count ≥ 600，该类数量不可引用。 */
+  cappedCategories?: string[];
   note: string;
   pois: SurroundPoi[];
   heat: HeatSlot[];
@@ -55,6 +62,7 @@ export function unavailableSurround(center: string, note = DIRECTORY_NOTE): Surr
     source: "none",
     unavailable: true,
     center,
+    centerPoint: null,
     note,
     pois: [],
     heat: [],

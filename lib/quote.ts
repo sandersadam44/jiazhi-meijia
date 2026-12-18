@@ -23,6 +23,10 @@ export interface DealDraft {
   brandRate: number;
   materialRate: number;
   managerRate: number;
+  /** month：直接是月租。sqm-day：元/㎡/天，必须再有面积才换算。 */
+  rentUnit: "month" | "sqm-day";
+  /** 目标回本月数，空着就不算回本极限租金。 */
+  paybackTarget: "" | "12" | "18" | "24";
 }
 
 export const emptyDraft = (): DealDraft => ({
@@ -47,6 +51,8 @@ export const emptyDraft = (): DealDraft => ({
   brandRate: 0.1,
   materialRate: 0.03,
   managerRate: 0.05,
+  rentUnit: "month",
+  paybackTarget: "",
 });
 
 export interface QuoteLine {
@@ -77,6 +83,14 @@ export interface Quote {
   slowProfit: number | null;
   slowLoss: boolean | null;
   paybackMonths: number | null;
+  ticket: number | null;
+  openDays: number | null;
+  /** 盈亏平衡极限月租 = 参考月营收 × 贡献率 − 月水电 */
+  ceilingRent: number | null;
+  /** 目标回本极限月租。缺参数时为 null。 */
+  paybackCeiling: number | null;
+  ceilingNegative: boolean;
+  rentBasis: string;
   lines: QuoteLine[];
   verdict: Verdict;
   verdictNote: string;
@@ -98,8 +112,26 @@ function money(value: number | null): number | null {
   return value === null ? null : Math.round(value);
 }
 
+export function uncalculated(missing: string): string {
+  return `未计算（缺${missing}）`;
+}
+
 export function quoteDraft(draft: DealDraft): Quote {
-  const rent = num(draft.rent, 800, 5000);
+  const area = num(draft.area, 1, 500);
+  const unitRent = num(draft.rent, draft.rentUnit === "sqm-day" ? 0.1 : 800, draft.rentUnit === "sqm-day" ? 80 : 80000);
+  let rent: number | null = null;
+  let rentBasis = uncalculated("月租");
+  if (draft.rentUnit === "sqm-day") {
+    if (unitRent === null) rentBasis = uncalculated("元/㎡/天单价");
+    else if (area === null) rentBasis = uncalculated("面积");
+    else {
+      rent = (unitRent * area * 365) / 12;
+      rentBasis = `${unitRent} 元/㎡/天 × ${area} ㎡ × 365 / 12 = ${Math.round(rent)} 元/月`;
+    }
+  } else if (unitRent !== null) {
+    rent = unitRent;
+    rentBasis = `月租按录入 ${Math.round(unitRent)} 元/月`;
+  }
   const utilities = num(draft.utilities, 0, 30000);
   const streetRent = num(draft.streetRent, 800, 200000);
   const ticket = num(draft.ticket, 40, 1500);
@@ -113,8 +145,7 @@ export function quoteDraft(draft: DealDraft): Quote {
   const variableRate = COMMISSION + PLATFORM + brand + material + manager;
   const contributionRate = Math.max(0.05, 1 - variableRate);
   const breakEvenRevenue = rent === null ? null : rent / contributionRate;
-  const breakEvenWithUtilities =
-    rent === null ? null : (rent + (utilities ?? 0)) / contributionRate;
+  const breakEvenWithUtilities = rent === null || utilities === null ? null : (rent + utilities) / contributionRate;
   const streetBreakEven = streetRent === null ? null : streetRent / contributionRate;
   const dailyBreakEven =
     breakEvenWithUtilities !== null && ticket !== null ? breakEvenWithUtilities / 30 / ticket : null;
@@ -124,12 +155,19 @@ export function quoteDraft(draft: DealDraft): Quote {
   const rentRatio = revenue !== null && rent !== null && revenue > 0 ? rent / revenue : null;
   const healthyRent = revenue === null ? null : revenue * 0.1;
   const grossExUtility = revenue !== null && rent !== null ? revenue * contributionRate - rent : null;
-  const profit = grossExUtility === null ? null : grossExUtility - (utilities ?? 0);
+  const profit = grossExUtility === null || utilities === null ? null : grossExUtility - utilities;
   const grossMarginExUtility = revenue !== null && grossExUtility !== null && revenue > 0 ? grossExUtility / revenue : null;
-  const slowProfit = revenue !== null && rent !== null ? revenue * 0.7 * contributionRate - rent - (utilities ?? 0) : null;
+  const slowProfit = revenue !== null && rent !== null && utilities !== null ? revenue * 0.7 * contributionRate - rent - utilities : null;
   const slowLoss = slowProfit === null ? null : slowProfit <= 0;
   const paybackMonths =
     investment !== null && profit !== null && profit > 200 ? (investment * 10000) / profit : null;
+  const ceilingRent = revenue !== null && utilities !== null ? revenue * contributionRate - utilities : null;
+  const targetMonths = draft.paybackTarget === "" ? null : Number(draft.paybackTarget);
+  const paybackCeiling =
+    ceilingRent !== null && investment !== null && targetMonths !== null
+      ? ceilingRent - (investment * 10000) / targetMonths
+      : null;
+  const ceilingNegative = (ceilingRent !== null && ceilingRent < 0) || (paybackCeiling !== null && paybackCeiling < 0);
 
   const amount = (rate: number) => (revenue === null ? null : Math.round(revenue * rate));
   const lines: QuoteLine[] = [
@@ -183,8 +221,41 @@ export function quoteDraft(draft: DealDraft): Quote {
     slowProfit: money(slowProfit),
     slowLoss,
     paybackMonths: paybackMonths === null ? null : Math.round(paybackMonths * 10) / 10,
+    ticket,
+    openDays,
+    ceilingRent: money(ceilingRent),
+    paybackCeiling: money(paybackCeiling),
+    ceilingNegative,
+    rentBasis,
     lines,
     verdict,
     verdictNote,
   };
+}
+
+export function assumptionLines(draft: DealDraft, quote: Quote): string[] {
+  const lines = [
+    `租金口径：${quote.rentBasis}`,
+    `贡献率 ${Math.round(quote.contributionRate * 1000) / 10}% = 1 −（提成 50% + 平台 7% + 品牌 ${Math.round(draft.brandRate * 1000) / 10}% + 耗材 ${Math.round(draft.materialRate * 1000) / 10}% + 店长及杂项 ${Math.round(draft.managerRate * 1000) / 10}%）`,
+  ];
+  if (quote.utilities === null) lines.push(uncalculated("月水电物业") + "，极限月租先不减水电");
+  else lines.push(`月水电物业按录入 ${quote.utilities} 元，从极限月租里扣除`);
+  if (quote.revenue === null) lines.push(uncalculated("客单价、人数、每人每天单量或营业天数") + "，所以没有参考月营收");
+  else lines.push(`参考月营收 ${quote.revenue} 元 = ${draft.techs} 人 × ${draft.ordersPerTech} 单/天 × ${draft.openDays} 天 × ${draft.ticket} 元`);
+  if (draft.paybackTarget === "") lines.push(uncalculated("目标回本月数"));
+  else if (investmentMissing(draft)) lines.push(uncalculated("初始投入"));
+  return lines;
+}
+
+function investmentMissing(draft: DealDraft): boolean {
+  return draft.investment.trim() === "";
+}
+
+export function marginalDailyOrders(left: Quote, right: Quote): string {
+  if (left.rent === null || right.rent === null) return uncalculated("月租");
+  if (left.ticket === null || left.openDays === null) return uncalculated("客单价或营业天数");
+  const diff = Math.abs(left.rent - right.rent);
+  const perDay = diff / left.contributionRate / left.openDays / left.ticket;
+  const dearer = left.rent >= right.rent ? "前一个点" : "后一个点";
+  return `${dearer}月租高 ${Math.round(diff)} 元，按前一个点的贡献率、营业天数和客单价，约每天多卖 ${Math.round(perDay * 10) / 10} 单`;
 }

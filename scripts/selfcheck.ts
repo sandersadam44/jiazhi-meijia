@@ -2,6 +2,9 @@ import { CHECKS } from "../lib/checklist";
 import { CURATED } from "../lib/curated";
 import { listCircles, resolveBaseline, searchPlaces } from "../lib/dataset";
 import { GEO, findDistrict } from "../lib/geo";
+import { CITY_CENTER, DISTRICT_CENTER } from "../lib/admin-centers";
+import { dedupePois, countIsCapped } from "../lib/poi-clean";
+import { emptyDraft, marginalDailyOrders, quoteDraft } from "../lib/quote";
 import { judgeField } from "../lib/field";
 import { DIMENSIONS, evaluate, parseEvalInput } from "../lib/model";
 import { buildReport } from "../lib/report";
@@ -119,6 +122,11 @@ const report = buildReport({
 assert(report.includes("保本") && report.includes("湖滨银泰") && report.includes("晚上人还可以"), "报告内容不完整");
 
 assert(walkMinutes(500) === 6 && walkMinutes(1000) === 12, "步行分钟折算不对");
+const hangzhouCenter = CITY_CENTER["浙江省|杭州市"];
+const shangchengCenter = DISTRICT_CENTER["浙江省|杭州市|上城区"];
+const chaoyangCenter = DISTRICT_CENTER["北京市|市辖区|朝阳区"];
+assert(hangzhouCenter && hangzhouCenter[0] > 119 && hangzhouCenter[0] < 121 && hangzhouCenter[1] > 29 && hangzhouCenter[1] < 31, "杭州中心坐标异常");
+assert(shangchengCenter && chaoyangCenter, "上城或朝阳缺少行政区中心");
 const blank = judgeField(hubin!.prefill);
 assert(!blank.ready && blank.lines[0].includes("待录入"), "未填实况不应下竞品结论");
 const crowded = judgeField({ ...hubin!.prefill, price1: 39.9, price2: 88, price3: 108, volumeBand: "b300", nearbyStudios: 3 });
@@ -157,6 +165,46 @@ for (const province of GEO) {
   cities += province.cities.length;
   for (const city of province.cities) districts += city.districts.length;
 }
+const duped = dedupePois([
+  { name: "甲社", address: "12层", lng: 120.1, lat: 30.2 },
+  { name: "甲社", address: "12层", lng: 120.1, lat: 30.2 },
+  { name: "甲社", address: "3层", lng: 120.2, lat: 30.2 },
+]);
+assert(duped.length === 2, "竞品没有按名称地址坐标去重");
+assert(countIsCapped(600) && !countIsCapped(20), "600 上限判断不对");
+const converted = quoteDraft({ ...emptyDraft(), rentUnit: "sqm-day", rent: "2", area: "30" });
+assert(converted.rent === Math.round((2 * 30 * 365) / 12), "元/㎡/天没有换算成月租");
+assert(converted.rentBasis.includes("365 / 12"), "换算式没有写入台账口径");
+const cappedQuote = quoteDraft({
+  ...emptyDraft(),
+  rent: "2000",
+  utilities: "450",
+  ticket: "100",
+  openDays: "26",
+  techs: "2",
+  ordersPerTech: "5",
+  investment: "6",
+  paybackTarget: "12",
+});
+assert(cappedQuote.ceilingRent === Math.round(26000 * 0.25 - 450), "盈亏平衡极限月租不对");
+assert(cappedQuote.paybackCeiling === Math.round(26000 * 0.25 - 450 - 60000 / 12), "目标回本极限月租不对");
+const negative = quoteDraft({
+  ...emptyDraft(),
+  rent: "2000",
+  utilities: "450",
+  ticket: "80",
+  openDays: "20",
+  techs: "1",
+  ordersPerTech: "4",
+  investment: "30",
+  paybackTarget: "12",
+});
+assert(negative.ceilingNegative, "负的极限月租没有标出");
+const dear = quoteDraft({ ...emptyDraft(), rent: "3000", ticket: "100", openDays: "26", utilities: "0" });
+const cheap = quoteDraft({ ...emptyDraft(), rent: "2000", ticket: "100", openDays: "26", utilities: "0" });
+assert(marginalDailyOrders(dear, cheap).includes("每天多卖"), "边际日单差没有算出来");
+const missing = quoteDraft(emptyDraft());
+assert(missing.breakEvenRevenue === null && missing.rentBasis.includes("未计算"), "缺月租时不应编造保本");
 console.log(board.join("\n"));
 console.log(`区划 ${provinces} 省 / ${cities} 市 / ${districts} 区县，精选商圈 ${CURATED.length}`);
 console.log("selfcheck ok");

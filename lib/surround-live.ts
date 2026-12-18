@@ -1,4 +1,5 @@
 import { aroundPlace, geocodePlace, type GeoPoint } from "./amap";
+import { countIsCapped, dedupePois } from "./poi-clean";
 import { layerOf, walkMinutes, type SurroundGroup, type SurroundPoi, type SurroundReport } from "./surround-view";
 import type { Baseline } from "./types";
 
@@ -60,37 +61,42 @@ export async function liveSurround(base: Baseline): Promise<SurroundReport | nul
   const address = `${base.district}${base.name}`.replace(/\s+/g, "").slice(0, 40);
   const center = await geocodePlace(address, city);
   if (!center) return null;
-  const batches = await Promise.all(QUERIES.map(async (query) => ({ query, rows: await aroundPlace(center, query.keywords) })));
-  const seen = new Set<string>();
-  const pois: SurroundPoi[] = [];
+  const batches = await Promise.all(QUERIES.map(async (query) => ({ query, page: await aroundPlace(center, query.keywords) })));
+  const cappedCategories = batches.flatMap((batch) =>
+    countIsCapped(batch.page?.reportedCount ?? null) ? [batch.query.keywords] : [],
+  );
+  const gathered: (SurroundPoi & { address: string })[] = [];
   for (const batch of batches) {
-    for (const row of batch.rows ?? []) {
-      const key = row.name.replace(/\s+/g, "");
-      if (seen.has(key)) continue;
+    for (const row of batch.page?.pois ?? []) {
       const distance = row.distance ?? (row.location ? haversine(center, row.location) : null);
       if (distance === null || distance > 3000 || distance < 0) continue;
-      seen.add(key);
       const subtype = refine(row.name, batch.query.subtype);
       const group = batch.query.group;
-      const angle = row.location ? bearing(center, row.location) : Math.round((pois.length * 47) % 360);
-      pois.push({
-        id: `amap-${pois.length}`,
+      const located = row.location;
+      gathered.push({
+        id: `amap-${gathered.length}`,
         name: row.name,
         group,
         layer: layerOf(group),
         subtype,
         distance: Math.max(30, Math.round(distance)),
         minutes: walkMinutes(Math.max(30, distance)),
-        angle,
+        angle: located ? bearing(center, located) : 0,
+        lng: located?.lng,
+        lat: located?.lat,
         note: noteFor(group, subtype),
         origin: "amap",
+        address: row.address,
       });
     }
   }
+  const pois = dedupePois(gathered).map(({ address: _address, ...poi }, index) => ({ ...poi, id: `amap-${index}` }));
   if (pois.length === 0) return null;
   return {
     source: "amap",
     center: base.name,
+    centerPoint: { lng: center.lng, lat: center.lat },
+    cappedCategories,
     note: "这些点都是高德周边检索返回的名称和直线距离。没有人口画像、消费力、客单价或美团核销。",
     pois: pois.sort((a, b) => a.distance - b.distance).slice(0, 80),
     heat: [],

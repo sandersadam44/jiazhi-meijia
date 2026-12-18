@@ -178,7 +178,12 @@ export interface AroundPoi {
   location: GeoPoint | null;
 }
 
-export async function aroundPlace(center: GeoPoint, keywords: string): Promise<AroundPoi[] | null> {
+export interface AroundPage {
+  pois: AroundPoi[];
+  reportedCount: number | null;
+}
+
+export async function aroundPlace(center: GeoPoint, keywords: string): Promise<AroundPage | null> {
   const text = amapKeyword(keywords);
   if (!text) return null;
   const location = `${center.lng.toFixed(6)},${center.lat.toFixed(6)}`;
@@ -186,15 +191,17 @@ export async function aroundPlace(center: GeoPoint, keywords: string): Promise<A
     location,
     keywords: text,
     radius: "3000",
-    offset: "10",
+    offset: "20",
     page: "1",
     extensions: "base",
     sortrule: "distance",
   });
   if (!data || typeof data !== "object") return null;
+  const reportedRaw = (data as { count?: unknown }).count;
+  const reportedCount = typeof reportedRaw === "string" || typeof reportedRaw === "number" ? Number(reportedRaw) : null;
   const list = (data as { pois?: unknown }).pois;
-  if (!Array.isArray(list)) return null;
-  return list.flatMap((item) => {
+  if (!Array.isArray(list)) return { pois: [], reportedCount: Number.isFinite(reportedCount) ? reportedCount : null };
+  const pois = list.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const row = item as Record<string, unknown>;
     const name = typeof row.name === "string" ? row.name.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 40) : "";
@@ -210,4 +217,5 @@ export async function aroundPlace(center: GeoPoint, keywords: string): Promise<A
       },
     ];
   });
+  return { pois, reportedCount: reportedCount !== null && Number.isFinite(reportedCount) ? reportedCount : null };
 }
