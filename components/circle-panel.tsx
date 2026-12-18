@@ -1,17 +1,17 @@
-import { ScoreBars, ScoreRing } from "./charts";
 import { SurroundBoard } from "./surround-board";
-import { gradeClass, paybackLabel, qualityLabel, signedWan, wanYuan } from "../lib/format";
-import { CIRCLE_TYPES, type CircleCard, type CircleListPayload, type CircleType } from "../lib/types";
+import { CIRCLE_TYPES, GRAINS, type CircleCard, type CircleListPayload, type CircleType } from "../lib/types";
 
 export function CirclePanel({
   list,
   shown,
   sort,
   type,
+  grain,
   expandedId,
   comparedIds,
   onSort,
   onType,
+  onGrain,
   onToggle,
   onCompare,
   onEvaluate,
@@ -20,10 +20,12 @@ export function CirclePanel({
   shown: CircleCard[];
   sort: string;
   type: string;
+  grain: string;
   expandedId?: string;
   comparedIds: string[];
   onSort: (sort: string) => void;
   onType: (type: string) => void;
+  onGrain: (grain: string) => void;
   onToggle: (id: string) => void;
   onCompare: (card: CircleCard) => void;
   onEvaluate: (card: CircleCard) => void;
@@ -47,9 +49,8 @@ export function CirclePanel({
       <div className="tools">
         <div className="seg" role="group" aria-label="排序">
           {[
-            ["score", "综合分"],
-            ["competitors", "竞品更少"],
-            ["rent", "租金更低"],
+            ["grain", "按片区"],
+            ["name", "按名称"],
           ].map(([id, label]) => (
             <button key={id} className={sort === id ? "active" : ""} onClick={() => onSort(id)} type="button">
               {label}
@@ -58,7 +59,7 @@ export function CirclePanel({
         </div>
         <div className="types" role="group" aria-label="商圈类型">
           <button className={type === "全部" ? "type-chip active" : "type-chip"} onClick={() => onType("全部")} type="button">
-            全部
+            全部类型
           </button>
           {CIRCLE_TYPES.map((item) => (
             <button key={item} className={type === item ? "type-chip active" : "type-chip"} onClick={() => onType(item)} type="button">
@@ -66,56 +67,39 @@ export function CirclePanel({
             </button>
           ))}
         </div>
+        <div className="types" role="group" aria-label="片区层级">
+          <button className={grain === "全部" ? "type-chip active" : "type-chip"} onClick={() => onGrain("全部")} type="button">
+            全部片区
+          </button>
+          {GRAINS.map((item) => (
+            <button key={item} className={grain === item ? "type-chip active" : "type-chip"} onClick={() => onGrain(item)} type="button">
+              {item}
+            </button>
+          ))}
+        </div>
       </div>
+      <p className="quiet">美团核验只看两件事：团购核销热度，以及低价引流套餐占比。这里没有实时销量。参考月租是外溢写字楼/公寓，常见 1000–3000 元。</p>
       {shown.length === 0 ? (
-        <div className="card empty">这个类型下没有商圈。换一个类型，或者直接搜索地址去做测算。</div>
+        <div className="card empty">这个筛选下没有公开名录或高德点名。可以直接去测点位，用地址做经营算账。这里不编造商圈。</div>
       ) : (
         <div className="stack">
           {shown.map((card) => {
             const open = expandedId === card.id;
-            const dealBad = card.profit <= 0 || card.tight;
             return (
               <article className={open ? "card circle-card open" : "card circle-card"} id={`circle-${card.id}`} key={card.id}>
                 <button className="circle-main" type="button" onClick={() => onToggle(card.id)} aria-expanded={open}>
-                  <ScoreRing score={card.score} grade={card.grade} />
                   <div>
                     <div className="kicker">
-                      {qualityLabel(card.quality)} · {card.energy}
+                      {card.provenance} · {card.grain}
                     </div>
                     <h3>{card.name}</h3>
                     <div className="pills">
-                      <span className={gradeClass(card.grade)}>{card.grade}</span>
-                      <span className="pill">{card.type}</span>
-                      <span className="pill">{card.shopType}</span>
+                      <span className="pill">{card.anchor ? `锚点 ${card.anchor}` : "无单独商场锚点"}</span>
+                      <span className="pill">写字楼/公寓</span>
                     </div>
                   </div>
                 </button>
-                <dl className="metrics">
-                  <div>
-                    <dt>女性客群</dt>
-                    <dd className="num">{card.female}</dd>
-                  </div>
-                  <div>
-                    <dt>美业聚集</dt>
-                    <dd className="num">{card.beauty}</dd>
-                  </div>
-                  <div>
-                    <dt>美甲竞品</dt>
-                    <dd className="num">{card.competitors} 家</dd>
-                  </div>
-                  <div>
-                    <dt>参考月租</dt>
-                    <dd className="num">{wanYuan(card.rentMin).replace(" 万", "")}–{wanYuan(card.rentMax)}</dd>
-                  </div>
-                </dl>
-                <p className="estimate">评分、竞品数、租金均为估算，不是实测。</p>
                 <p className="advice">{card.advice}</p>
-                <p className={dealBad ? "deal bad" : "deal ok"}>
-                  {card.profit <= 200 || card.paybackMonths === null
-                    ? "按参考月租，模型不回本"
-                    : `参考月净利 ${signedWan(card.profit)} · 回本 ${paybackLabel(card.paybackMonths)}`}
-                  {card.profit > 200 && card.paybackMonths !== null && card.tight ? " · 回本偏长" : ""}
-                </p>
                 <div className="actions">
                   <button className="ghost" type="button" onClick={() => onToggle(card.id)}>
                     {open ? "收起" : "详情"}
@@ -136,9 +120,8 @@ export function CirclePanel({
                         </span>
                       ))}
                     </div>
-                    <ScoreBars dimensions={card.dimensions} />
                     <p className="quiet" style={{ marginTop: 8 }}>
-                      {card.addressHint}。推荐客单约 {card.ticket} 元，建议 {card.techs} 位技师、{card.area}㎡。客单、竞品和租金都是估算，签约前以实报价为准。
+                      {card.addressHint}。算账时默认客单 {card.ticket} 元、{card.techs} 位技师，月租用 1000–3000 元这一档，你可以改。
                     </p>
                     {card.baseline.note ? <p className="quiet">{card.baseline.note}</p> : null}
                     <SurroundBoard

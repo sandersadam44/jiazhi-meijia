@@ -22,24 +22,34 @@ export const DIMENSIONS: { key: DimensionScore["key"]; label: string; weight: nu
 ];
 
 export const MODEL = {
+  /** 预估月营收用营业日，避免把歇业日算进单量。 */
   openDays: 26,
-  materialRate: 0.1,
-  commissionRate: 0.3,
-  baseSalary: 2500,
-  otherAdmin: 800,
-  mallMarketing: 1800,
-  streetMarketing: 900,
+  /** 日保本单数按自然月摊。 */
+  calendarDays: 30,
+  benchmarkVariableRate: 0.75,
+  benchmarkContributionRate: 0.25,
+  benchmarkRentRate: 0.1,
+  benchmarkMarginExUtility: 0.15,
+};
+
+export const COST_DEFAULTS = {
+  commissionRate: 0.5,
+  platformRate: 0.07,
+  brandRate: 0.1,
+  materialRate: 0.03,
+  managerRate: 0.05,
+  utilities: 450,
 };
 
 export const ASSUMPTIONS = [
-  "每月按 26 个营业日计算。",
-  "耗材约占客单价 10%，技师业绩提成约占 30%，这两项算变动成本，不在固定成本里重复计算。",
-  "技师底薪和社保分摊按每人 2500 元/月计入固定成本。",
-  "单人日产能：商场店 4.5 单、街铺 5 单、写字楼工作室 4 单、社区底商 5.2 单。",
-  "稳态上座率按店型打折：商场 62%、街铺 70%、写字楼 58%、社区 72%，不是满负荷。",
-  "物业能耗按面积估算：商场 40 元/㎡、写字楼 30 元/㎡、街铺 16 元/㎡、社区 14 元/㎡。",
-  "回本是静态回本：初始投入 ÷ 月净利润。月净利润不足 200 元视为无法回本。",
-  "租金区间和客流指数是选址模型参考，不是报价，也不是实测客流。",
+  "本品类按中低端美甲：默认写字楼或公寓工作室，很少做临街底商。月租常见 1000–3000 元，没有临街门头不算红线。",
+  "变动成本全部按营业额计：美甲师提成 50%，平台综合抽点 7%，品牌方抽点默认 10%（可在 5%–10%），耗材默认 3%（可在 2.5%–3%），店长分润及杂项默认 5%（可在 0%–10%）。",
+  "最保守变动扣点 50%+7%+10%+3%+5%=75%。扣完变动项、尚未扣房租和水电时，贡献率为 25%。",
+  "房租占预估月营收 10% 时，不含水电毛利率 = 25%−10% = 15%。这是最保守基准，用来避免把利润估高。",
+  "水电物业是固定月费，不打进 15% 里。保本营业额（含预估水电）=（月租金 + 月水电）÷ 贡献率；日保本单数 = 该营业额 ÷ 30 ÷ 客单价。",
+  "预估月营收 = 人数 × 每人每天单量（默认 5，可在 4–6 调整）× 26 个营业日 × 客单价。这是工位假设，不是客流预测，也不是美团核销。",
+  "健康房租是预估月营收的 10% 以内。超过 10% 提示偏高，超过 13% 进入红线，超过 15% 时最保守贡献率几乎被房租吃光。",
+  "回本是静态回本：初始投入 ÷ 月净利润。扣水电后月净利润不足 200 元视为无法回本。",
 ];
 
 export function clamp(n: number, min = 0, max = 100): number {
@@ -69,38 +79,55 @@ export function isCircleType(value: unknown): value is CircleType {
 }
 
 export function shopFor(type: CircleType): ShopType {
-  if (type === "核心购物中心") return "商场店";
-  if (type === "写字楼商圈") return "写字楼工作室";
-  if (type === "社区商业") return "社区底商";
-  return "街铺";
+  if (type === "写字楼商圈" || type === "核心购物中心") return "写字楼工作室";
+  return "公寓工作室";
+}
+
+export function studioRentBand(tier: 1 | 2 | 3 | 4, sinking: boolean, strong: boolean): [number, number] {
+  if (sinking && !strong) return [1000, 2200];
+  if (strong) return [1200, 2600];
+  if (tier === 1) return [1800, 3000];
+  if (tier === 2) return [1600, 2800];
+  if (tier === 3) return [1200, 2500];
+  return [1000, 2200];
+}
+
+export function studioTicket(tier: 1 | 2 | 3 | 4, sinking: boolean): number {
+  if (sinking) return 88;
+  if (tier === 1) return 108;
+  if (tier === 2) return 98;
+  return 88;
+}
+
+export function defaultUtilities(shop: ShopType): number {
+  if (shop === "商场店") return 1500;
+  if (shop === "街铺" || shop === "社区底商") return 700;
+  return COST_DEFAULTS.utilities;
+}
+
+export function defaultCosts(shop: ShopType) {
+  return { ...COST_DEFAULTS, utilities: defaultUtilities(shop) };
 }
 
 export function defaultInvestment(tier: number, sinking: boolean, strong: boolean, shop: ShopType): number {
-  let base = tier === 1 ? 22 : tier === 2 ? 16 : tier === 3 ? 12 : 9;
-  if (sinking && !strong) base = Math.min(base, 8);
-  if (strong) base = Math.max(base, 12);
-  if (shop === "商场店") base += 3;
-  if (shop === "写字楼工作室") base -= 1;
-  return Math.max(6, base);
+  if (shop === "写字楼工作室" || shop === "公寓工作室") {
+    if (tier === 1) return 6;
+    if (sinking && !strong) return 3.5;
+    if (tier === 2 || strong) return 5;
+    return 4;
+  }
+  if (shop === "商场店") return tier <= 2 ? 12 : 8;
+  return sinking ? 5 : 7;
 }
 
-export function defaultScale(type: CircleType, sinking: boolean, strong: boolean): {
+export function defaultScale(type: CircleType, sinking: boolean, _strong: boolean): {
   shopType: ShopType;
   area: number;
   techs: number;
 } {
   const shopType = shopFor(type);
-  if (sinking && !strong) {
-    return {
-      shopType,
-      area: type === "核心购物中心" ? 34 : 30,
-      techs: type === "核心购物中心" ? 3 : 2,
-    };
-  }
-  if (type === "核心购物中心") return { shopType, area: 42, techs: 4 };
-  if (type === "写字楼商圈") return { shopType, area: 34, techs: 3 };
-  if (type === "大学城") return { shopType, area: 28, techs: 3 };
-  return { shopType, area: 36, techs: 3 };
+  if (shopType === "写字楼工作室") return { shopType, area: sinking ? 26 : 28, techs: 2 };
+  return { shopType, area: sinking ? 30 : 32, techs: 2 };
 }
 
 export function competitionScore(count: number, type: CircleType, sinking: boolean, spending = 70): number {
@@ -146,71 +173,138 @@ export function rentValueScore(rent: number, rentMin: number, rentMax: number, s
 }
 
 function perTech(shop: ShopType): number {
-  if (shop === "商场店") return 4.5;
-  if (shop === "街铺") return 5;
-  if (shop === "写字楼工作室") return 4;
-  return 5.2;
+  if (shop === "公寓工作室") return 6.5;
+  if (shop === "写字楼工作室") return 6;
+  if (shop === "社区底商") return 6;
+  if (shop === "街铺") return 5.5;
+  return 4.5;
 }
 
 function steadyUtil(shop: ShopType): number {
-  if (shop === "商场店") return 0.62;
-  if (shop === "街铺") return 0.7;
-  if (shop === "写字楼工作室") return 0.58;
-  return 0.72;
+  if (shop === "公寓工作室") return 0.72;
+  if (shop === "写字楼工作室") return 0.68;
+  if (shop === "社区底商") return 0.7;
+  if (shop === "街铺") return 0.62;
+  return 0.55;
 }
 
-function propertyPerSqm(shop: ShopType): number {
-  if (shop === "商场店") return 40;
-  if (shop === "写字楼工作室") return 30;
-  if (shop === "街铺") return 16;
-  return 14;
+export interface CostRates {
+  commissionRate: number;
+  platformRate: number;
+  brandRate: number;
+  materialRate: number;
+  managerRate: number;
+}
+
+export function ratesOf(input: Partial<EvalInput>): CostRates & { utilities: number } {
+  return {
+    commissionRate: clampRate(input.commissionRate, COST_DEFAULTS.commissionRate, 0.4, 0.6),
+    platformRate: clampRate(input.platformRate, COST_DEFAULTS.platformRate, 0.05, 0.12),
+    brandRate: clampRate(input.brandRate, COST_DEFAULTS.brandRate, 0.05, 0.1),
+    materialRate: clampRate(input.materialRate, COST_DEFAULTS.materialRate, 0.025, 0.03),
+    managerRate: clampRate(input.managerRate, COST_DEFAULTS.managerRate, 0, 0.1),
+    utilities: clampMoney(input.utilities, defaultUtilities(input.shopType ?? "写字楼工作室"), 0, 30000),
+  };
+}
+
+function clampRate(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  const ratio = value > 1 ? value / 100 : value;
+  return Math.min(max, Math.max(min, ratio));
+}
+
+function clampMoney(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function payback(investmentWan: number, monthly: number): number | null {
+  if (!(monthly > 200)) return null;
+  return Math.round(((investmentWan * 10000) / monthly) * 10) / 10;
 }
 
 export function computeEconomics(input: EvalInput): Economics {
+  const rates = ratesOf(input);
+  const variableRate =
+    rates.commissionRate + rates.platformRate + rates.brandRate + rates.materialRate + rates.managerRate;
+  const contributionRate = Math.max(0.05, 1 - variableRate);
   const days = MODEL.openDays;
-  const dailyCapacity = perTech(input.shopType) * input.techs;
-  const utilization = steadyUtil(input.shopType);
-  const variableRate = MODEL.materialRate + MODEL.commissionRate;
-  const contributionPerOrder = input.ticket * (1 - variableRate);
-  const labor = input.techs * MODEL.baseSalary;
-  const property = input.area * propertyPerSqm(input.shopType);
-  const other = MODEL.otherAdmin + (input.shopType === "商场店" ? MODEL.mallMarketing : MODEL.streetMarketing);
-  const fixedWithoutRent = labor + property + other;
-  const fixed = fixedWithoutRent + input.rent;
-  const safeContrib = Math.max(contributionPerOrder, 1);
-  const monthlyBreakEvenOrders = fixed / safeContrib;
-  const dailyBreakEven = monthlyBreakEvenOrders / days;
-  const capacityLoad = dailyCapacity > 0 ? dailyBreakEven / dailyCapacity : 99;
-  const expectedOrders = dailyCapacity * utilization * days;
+  const ordersPerTech = clampMoney(input.ordersPerTech, 5, 4, 6);
+  const dailyCapacity = ordersPerTech * input.techs;
+  const utilization = 1;
+  const expectedOrders = dailyCapacity * days;
   const expectedRevenue = expectedOrders * input.ticket;
-  const expectedProfit = expectedRevenue - expectedRevenue * variableRate - fixed;
-  const rentRatio = expectedRevenue > 0 ? input.rent / expectedRevenue : 99;
-  const ratioCap = expectedRevenue * 0.22;
-  const capacityCap = 0.55 * dailyCapacity * days * contributionPerOrder - fixedWithoutRent;
-  const suggestedMaxRent = Math.max(0, Math.floor(Math.min(ratioCap, capacityCap)));
-  const paybackMonths = expectedProfit > 200 ? (input.investment * 10000) / expectedProfit : null;
+  const rent = input.rent;
+  const utilities = rates.utilities;
+  const variableAmount = expectedRevenue * variableRate;
+  const grossProfitExUtility = expectedRevenue * contributionRate - rent;
+  const expectedProfit = grossProfitExUtility - utilities;
+  const slowRevenue = expectedRevenue * 0.7;
+  const slowProfit = slowRevenue * contributionRate - rent - utilities;
+  const rentRatio = expectedRevenue > 0 ? rent / expectedRevenue : 99;
+  const grossMarginExUtility = expectedRevenue > 0 ? grossProfitExUtility / expectedRevenue : 0;
+  const profitMargin = expectedRevenue > 0 ? expectedProfit / expectedRevenue : 0;
+  const breakEvenRevenueExUtility = rent / contributionRate;
+  const breakEvenRevenue = (rent + utilities) / contributionRate;
+  const ticket = Math.max(input.ticket, 1);
+  const dailyBreakEvenExUtility = breakEvenRevenueExUtility / MODEL.calendarDays / ticket;
+  const dailyBreakEven = breakEvenRevenue / MODEL.calendarDays / ticket;
+  const capacityLoad = dailyCapacity > 0 ? dailyBreakEven / dailyCapacity : 99;
+  const suggestedMaxRent = Math.max(0, Math.floor(expectedRevenue * MODEL.benchmarkRentRate));
+  const line = (key: string, label: string, rate: number, amount: number) => ({
+    key,
+    label,
+    rate: Math.round(rate * 10000) / 10000,
+    amount: Math.round(amount),
+  });
   return {
-    fixed: Math.round(fixed),
-    fixedBreakdown: {
-      rent: Math.round(input.rent),
-      labor: Math.round(labor),
-      property: Math.round(property),
-      other: Math.round(other),
-    },
-    contributionPerOrder: Math.round(contributionPerOrder * 10) / 10,
-    variableRate,
-    monthlyBreakEvenOrders: Math.round(monthlyBreakEvenOrders * 10) / 10,
+    commissionRate: rates.commissionRate,
+    platformRate: rates.platformRate,
+    brandRate: rates.brandRate,
+    materialRate: rates.materialRate,
+    managerRate: rates.managerRate,
+    utilities: Math.round(utilities),
+    variableRate: Math.round(variableRate * 10000) / 10000,
+    contributionRate: Math.round(contributionRate * 10000) / 10000,
+    contributionPerOrder: Math.round(input.ticket * contributionRate * 10) / 10,
+    breakEvenRevenueExUtility: Math.round(breakEvenRevenueExUtility),
+    breakEvenRevenue: Math.round(breakEvenRevenue),
+    dailyBreakEvenExUtility: Math.round(dailyBreakEvenExUtility * 10) / 10,
     dailyBreakEven: Math.round(dailyBreakEven * 10) / 10,
+    monthlyBreakEvenOrders: Math.round((breakEvenRevenue / ticket) * 10) / 10,
+    calendarDays: MODEL.calendarDays,
+    openDays: days,
     dailyCapacity: Math.round(dailyCapacity * 10) / 10,
+    ordersPerTech,
+    utilization,
     capacityLoad: Math.round(capacityLoad * 1000) / 1000,
     suggestedMaxRent,
     expectedOrders: Math.round(expectedOrders * 10) / 10,
     expectedRevenue: Math.round(expectedRevenue),
-    expectedProfit: Math.round(expectedProfit),
-    paybackMonths: paybackMonths === null ? null : Math.round(paybackMonths * 10) / 10,
     rentRatio: Math.round(rentRatio * 1000) / 1000,
-    openDays: days,
-    utilization,
+    grossProfitExUtility: Math.round(grossProfitExUtility),
+    grossMarginExUtility: Math.round(grossMarginExUtility * 1000) / 1000,
+    expectedProfit: Math.round(expectedProfit),
+    profitMargin: Math.round(profitMargin * 1000) / 1000,
+    benchmarkMarginExUtility: MODEL.benchmarkMarginExUtility,
+    paybackMonthsExUtility: payback(input.investment, grossProfitExUtility),
+    paybackMonths: payback(input.investment, expectedProfit),
+    slowRevenue: Math.round(slowRevenue),
+    slowProfit: Math.round(slowProfit),
+    slowLoss: slowProfit <= 0,
+    lines: [
+      line("commission", "美甲师提成", rates.commissionRate, expectedRevenue * rates.commissionRate),
+      line("platform", "平台综合抽点", rates.platformRate, expectedRevenue * rates.platformRate),
+      line("brand", "品牌方抽点", rates.brandRate, expectedRevenue * rates.brandRate),
+      line("material", "耗材损耗", rates.materialRate, expectedRevenue * rates.materialRate),
+      line("manager", "店长分润及杂项", rates.managerRate, expectedRevenue * rates.managerRate),
+      line("variable", "变动成本合计", variableRate, variableAmount),
+      line("contribution", "贡献毛利（扣房租、水电前）", contributionRate, expectedRevenue * contributionRate),
+      line("rent", "房租", rentRatio, rent),
+      line("gross", "不含水电毛利", grossMarginExUtility, grossProfitExUtility),
+      line("utilities", "水电物业", expectedRevenue > 0 ? utilities / expectedRevenue : 0, utilities),
+      line("profit", "扣水电后净利润", profitMargin, expectedProfit),
+    ],
   };
 }
 
@@ -219,15 +313,15 @@ function adjust(base: Baseline, shop: ShopType): { female: number; beauty: numbe
   let beauty = base.beauty;
   let carrier = base.carrier;
   const type = base.circleType;
+  const studio = shop === "写字楼工作室" || shop === "公寓工作室";
   const matched =
+    studio ||
     (shop === "商场店" && type === "核心购物中心") ||
     (shop === "街铺" && (type === "商业步行街" || type === "县城核心街" || type === "大学城")) ||
-    (shop === "写字楼工作室" && type === "写字楼商圈") ||
     (shop === "社区底商" && type === "社区商业");
-  carrier += matched ? 6 : -9;
-  if (shop === "写字楼工作室" && type !== "写字楼商圈") female -= 7;
+  carrier += matched ? (studio ? 4 : 6) : -6;
   if (shop === "商场店" && base.sinking) {
-    carrier -= 5;
+    carrier -= 4;
     female -= 3;
   }
   return { female: clamp(female), beauty: clamp(beauty), carrier: clamp(carrier) };
@@ -236,17 +330,23 @@ function adjust(base: Baseline, shop: ShopType): { female: number; beauty: numbe
 function buildWarnings(base: Baseline, input: EvalInput, eco: Economics): Warning[] {
   const list: Warning[] = [];
   const rentPct = Math.round(eco.rentRatio * 100);
-  if (eco.rentRatio > 0.35) {
+  if (eco.rentRatio > 0.15) {
     list.push({
       level: "red",
-      title: "租金占比过高",
-      detail: `租金约占稳态营收的 ${rentPct}%，超过 35% 红线。同样的客单和人手，建议月租谈到 ${eco.suggestedMaxRent.toLocaleString("zh-CN")} 元以内。`,
+      title: "房租超过 15%",
+      detail: `房租约占预估月营收的 ${rentPct}%。最保守贡献率只有 25%，房租过了 15% 几乎没有利润空间。健康线是 ${eco.suggestedMaxRent.toLocaleString("zh-CN")} 元（营收的 10%）以内。`,
     });
-  } else if (eco.rentRatio > 0.25) {
+  } else if (eco.rentRatio > 0.13) {
+    list.push({
+      level: "red",
+      title: "房租进入红线",
+      detail: `房租约占预估月营收的 ${rentPct}%，已过 13% 红线。建议谈到 ${eco.suggestedMaxRent.toLocaleString("zh-CN")} 元以内。`,
+    });
+  } else if (eco.rentRatio > 0.1) {
     list.push({
       level: "amber",
-      title: "租金占比偏高",
-      detail: `租金约占稳态营收的 ${rentPct}%，高于 25% 预警线。砍不下来的话，这个铺会一直紧。`,
+      title: "房租占比偏高",
+      detail: `房租约占预估月营收的 ${rentPct}%，高于 10% 健康线。工作室常见月租是 1000–3000 元，仍要看它占不占营收的一成。`,
     });
   }
   const loadPct = Math.round(eco.capacityLoad * 100);
@@ -267,7 +367,7 @@ function buildWarnings(base: Baseline, input: EvalInput, eco: Economics): Warnin
     list.push({
       level: "red",
       title: "稳态测算无法回本",
-      detail: "按这个店型的上座率，扣掉租金、底薪、提成和耗材后赚不到钱，初始投入没有回收路径。",
+      detail: "按营业额扣点后，再去掉房租和水电物业，这个上座率下赚不到钱。没有临街门头不是原因，先看月租和客单。",
     });
   } else if (eco.paybackMonths !== null && eco.paybackMonths > 36) {
     list.push({
@@ -295,31 +395,18 @@ function buildWarnings(base: Baseline, input: EvalInput, eco: Economics): Warnin
       detail: "铺子偏大、技师偏少，空出来的面积会把租金吃掉。",
     });
   }
-  if (input.shopType === "商场店" && base.sinking) {
+  if (input.shopType === "商场店") {
     list.push({
       level: "amber",
-      title: "县城商场店要单独核验",
-      detail: "下沉市场的商场客流常常是超市和周末家庭客，年轻女性未必会留下来做美甲。",
+      title: "商场底商不是默认店型",
+      detail: "中低端美甲很少租商场一楼。若仍做商场店，月租和扣点要按商场合同另填，不要用工作室的 1000–3000 元去套。",
     });
   }
-  if (input.ticket < base.recommendedTicket * 0.65) {
+  if (eco.slowLoss) {
     list.push({
-      level: "amber",
-      title: "客单价低于商圈带",
-      detail: `这个点位更匹配约 ${base.recommendedTicket} 元的客单。压得太低，店会被做成低价店，租金却降不下来。`,
-    });
-  } else if (input.ticket > base.recommendedTicket * 1.55) {
-    list.push({
-      level: "amber",
-      title: "客单价高于本地消费带",
-      detail: "客单明显高于周边承受力时，获客会变慢，上座率要用踩点结果再打折。",
-    });
-  }
-  if (input.shopType === "商场店" && input.techs < 2) {
-    list.push({
-      level: "amber",
-      title: "商场班次人手不够",
-      detail: "商场店通常要盖住午市和晚市，1 位技师很难守住营业时间。",
+      level: "red",
+      title: "淡季单量降 30% 会亏损",
+      detail: `按你填的每人每天 ${eco.ordersPerTech} 单估算，淡季只做七成时，扣水电后月净利润约 ${eco.slowProfit.toLocaleString("zh-CN")} 元。`,
     });
   }
   const rank = { red: 0, amber: 1 };
@@ -327,37 +414,24 @@ function buildWarnings(base: Baseline, input: EvalInput, eco: Economics): Warnin
 }
 
 function buildAdvice(
-  base: Baseline,
+  _base: Baseline,
   input: EvalInput,
-  grade: Grade,
+  _grade: Grade,
   eco: Economics,
   warnings: Warning[],
 ): string {
   const reds = warnings.filter((item) => item.level === "red");
   const maxRent = eco.suggestedMaxRent.toLocaleString("zh-CN");
   const parts: string[] = [];
-  if (reds.length > 0) {
-    parts.push(`先不要交定金。${reds[0].title}。`);
-    if (eco.suggestedMaxRent > 0) {
-      parts.push(`若客单价维持 ${input.ticket} 元、${input.techs} 位技师，模型建议月租不要超过 ${maxRent} 元。`);
-    }
-  } else if (grade === "强烈推荐") {
-    parts.push("位置和结构都说得过去，可以进入商务谈判。优先把免租期、递增和物业费写清楚，再用踩点清单核对竞品在座率。");
-  } else if (grade === "可考虑") {
-    parts.push("可以留在对比里，不适合当作唯一候选。把租金和客单价各做一版，看保本单数会不会压过产能的七成。");
-  } else {
-    parts.push("这个点位更适合放弃，或者把条件改到位再谈。租金降不下来、客群也不比模型更集中的话，很容易陷进低价拉扯。");
+  parts.push(
+    `月营收按 ${input.techs} 人 × 每天 ${eco.ordersPerTech} 单 × ${eco.openDays} 个营业日估算，这是工位假设，不是客流预测。`,
+  );
+  if (eco.suggestedMaxRent > 0) {
+    parts.push(`房租健康线是月营收的 10%，约 ${maxRent} 元。`);
   }
-  if (base.sinking) {
-    parts.push("县城口径下，工作日午、工作日晚和周末下午都要各看一次，不要只看周末综合体。");
-  }
-  if (base.quality === "estimated") {
-    parts.push("这一版是按城市能级做的结构估算，用来比较方向，不能代替实地踩点。");
-  } else if (base.quality === "public") {
-    parts.push("商圈名来自公开名单。评分、竞品和租金是模型估算，不是实测。");
-  } else if (base.quality === "amap") {
-    parts.push("竞品和载体参考了高德 POI，租金仍是城市能级模型，签约前以实报价为准。");
-  }
+  if (reds.length > 0) parts.push(`先看红线：${reds[0].title}。`);
+  if (eco.slowLoss) parts.push("淡季单量下降 30% 后，这笔账会亏。");
+  else parts.push(`淡季打七折后，扣水电月净利润约 ${eco.slowProfit.toLocaleString("zh-CN")} 元。`);
   return parts.join("");
 }
 
@@ -411,7 +485,7 @@ export function parseEvalInput(raw: unknown): { ok: true; value: EvalInput } | {
   const techs = readNumber(body.techs);
   const investment = readNumber(body.investment);
   if (area === null || area < 8 || area > 200) return { ok: false, error: "面积请填 8–200 ㎡" };
-  if (rent === null || rent < 500 || rent > 300000) return { ok: false, error: "月租金请填 500–300000 元" };
+  if (rent === null || rent < 800 || rent > 5000) return { ok: false, error: "月租金请填 800–5000 元，工作室常用 1000–3000" };
   if (ticket === null || ticket < 40 || ticket > 1500) return { ok: false, error: "客单价请填 40–1500 元" };
   if (techs === null || techs < 1 || techs > 20 || !Number.isInteger(techs)) {
     return { ok: false, error: "美甲师人数请填 1–20 的整数" };
@@ -419,8 +493,44 @@ export function parseEvalInput(raw: unknown): { ok: true; value: EvalInput } | {
   if (investment === null || investment < 1 || investment > 300) return { ok: false, error: "初始投入请填 1–300 万元" };
   const address =
     typeof body.address === "string" ? body.address.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 80) : undefined;
+  const costs = ratesOf({
+    shopType: body.shopType,
+    commissionRate: readNumber(body.commissionRate) ?? undefined,
+    platformRate: readNumber(body.platformRate) ?? undefined,
+    brandRate: readNumber(body.brandRate) ?? undefined,
+    materialRate: readNumber(body.materialRate) ?? undefined,
+    managerRate: readNumber(body.managerRate) ?? undefined,
+    utilities: readNumber(body.utilities) ?? undefined,
+  });
+  const ordersPerTech = clampMoney(readNumber(body.ordersPerTech) ?? undefined, 5, 4, 6);
+  const price1 = optionalMoney(body.price1, 1, 1500);
+  const price2 = optionalMoney(body.price2, 1, 1500);
+  const price3 = optionalMoney(body.price3, 1, 1500);
+  const nearbyStudios = optionalMoney(body.nearbyStudios, 0, 30);
+  const volumeBand = typeof body.volumeBand === "string" ? body.volumeBand.slice(0, 12) : undefined;
   return {
     ok: true,
-    value: { shopType: body.shopType, area, rent, ticket, techs, investment, address },
+    value: {
+      shopType: body.shopType,
+      area,
+      rent,
+      ticket,
+      techs,
+      investment,
+      address,
+      ordersPerTech,
+      price1,
+      price2,
+      price3,
+      nearbyStudios,
+      volumeBand,
+      ...costs,
+    },
   };
+}
+
+function optionalMoney(value: unknown, min: number, max: number): number | undefined {
+  const parsed = readNumber(value);
+  if (parsed === null) return undefined;
+  return Math.min(max, Math.max(min, parsed));
 }

@@ -37,13 +37,30 @@ export interface SurroundContext {
 }
 
 export interface SurroundReport {
-  source: "sample" | "amap" | "mixed";
+  source: "sample" | "amap" | "mixed" | "none";
   fallback?: string;
+  /** 没有高德实测时为 true，此时不得填入编造的门店。 */
+  unavailable?: boolean;
   center: string;
   note: string;
   pois: SurroundPoi[];
   heat: HeatSlot[];
   context: SurroundContext;
+}
+
+export const DIRECTORY_NOTE =
+  "当前未接通高德实测，以下仅展示公开商圈名录（来自 46319943/BusinessDistrict），不编造周边门店数和画像。可以直接做经营算账，并把美团/抖音上看到的数字填进实况。";
+
+export function unavailableSurround(center: string, note = DIRECTORY_NOTE): SurroundReport {
+  return {
+    source: "none",
+    unavailable: true,
+    center,
+    note,
+    pois: [],
+    heat: [],
+    context: { spending: 0, sinking: false, circleType: "", female: 0 },
+  };
 }
 
 export interface PriceBand {

@@ -45,8 +45,9 @@ export function AppShell({ boot }: { boot: BootPayload }) {
   });
   const [list, setList] = useState<CircleListPayload>(boot.list);
   const [tab, setTab] = useState<Tab>("circles");
-  const [sort, setSort] = useState("score");
+  const [sort, setSort] = useState("grain");
   const [type, setType] = useState("全部");
+  const [grain, setGrain] = useState("全部");
   const [expandedId, setExpandedId] = useState<string | undefined>(initialCard?.id);
   const [circleId, setCircleId] = useState<string | undefined>(initialCard?.id);
   const [baseline, setBaseline] = useState<Baseline>(initialCard.baseline);
@@ -70,7 +71,7 @@ export function AppShell({ boot }: { boot: BootPayload }) {
 
   const province = geo.find((item) => item.name === place.province) ?? geo[0];
   const city = province.cities.find((item) => item.name === place.city) ?? province.cities[0];
-  const shown = useMemo(() => orderCircles(list.circles, sort, type), [list.circles, sort, type]);
+  const shown = useMemo(() => orderCircles(list.circles, sort, type, grain), [list.circles, sort, type, grain]);
   const parsed = parseEvalInput(inputs);
   const result = parsed.ok ? evaluate(baseline, parsed.value) : null;
 
@@ -130,11 +131,18 @@ export function AppShell({ boot }: { boot: BootPayload }) {
           circleId,
           address: inputs.address,
           shopType: inputs.shopType,
-          area: Number.isFinite(inputs.area) ? inputs.area : 30,
-          rent: Number.isFinite(inputs.rent) ? inputs.rent : 8000,
-          ticket: Number.isFinite(inputs.ticket) ? inputs.ticket : 168,
-          techs: Number.isInteger(inputs.techs) ? inputs.techs : 3,
-          investment: Number.isFinite(inputs.investment) ? inputs.investment : 12,
+          area: Number.isFinite(inputs.area) ? inputs.area : 28,
+          rent: Number.isFinite(inputs.rent) ? inputs.rent : 2200,
+          ticket: Number.isFinite(inputs.ticket) ? inputs.ticket : 98,
+          techs: Number.isInteger(inputs.techs) ? inputs.techs : 2,
+          investment: Number.isFinite(inputs.investment) ? inputs.investment : 4,
+          ordersPerTech: inputs.ordersPerTech ?? 5,
+          commissionRate: inputs.commissionRate,
+          platformRate: inputs.platformRate,
+          brandRate: inputs.brandRate,
+          materialRate: inputs.materialRate,
+          managerRate: inputs.managerRate,
+          utilities: inputs.utilities,
         }),
       })
         .then(async (response) => {
@@ -374,7 +382,7 @@ export function AppShell({ boot }: { boot: BootPayload }) {
           <span className={boot.meta.amapConfigured ? "mode-dot live" : "mode-dot"} />
           {modeLabel}
         </button>
-        <p className="quiet">从省到县城，先筛商圈，再算保本，最后拿清单去踩点。</p>
+        <p className="quiet">中低端美甲默认写字楼或公寓工作室，月租多在 1000–3000。先看片区，再按营业额扣点算保本。</p>
       </aside>
       <div className="main">
         <header className="topbar">
@@ -514,10 +522,12 @@ export function AppShell({ boot }: { boot: BootPayload }) {
               shown={shown}
               sort={sort}
               type={type}
+              grain={grain}
               expandedId={expandedId}
               comparedIds={spots.map((spot) => spot.id)}
               onSort={setSort}
               onType={setType}
+              onGrain={setGrain}
               onToggle={(id) => setExpandedId((current) => (current === id ? undefined : id))}
               onCompare={(card) => {
                 const scored = evaluate(card.baseline, card.prefill);
@@ -532,7 +542,7 @@ export function AppShell({ boot }: { boot: BootPayload }) {
               inputs={inputs}
               result={result}
               error={parsed.ok ? null : parsed.error}
-              hint={baseline.sinking ? "县和县级市请以核心综合体、主街、大社区入口为主，并用踩点清单核对三个时段。" : null}
+              hint={baseline.sinking ? "县和县级市优先看核心片区外溢的公寓或写字楼，月租按 1000–3000 问，并用踩点清单核对上楼、办照、水电和团购价。" : null}
               surround={surround}
               surroundLoading={surroundLoading}
               onChange={(next) => {
@@ -594,19 +604,19 @@ export function AppShell({ boot }: { boot: BootPayload }) {
       {modeOpen ? (
         <div className="sheet-back" onClick={() => setModeOpen(false)}>
           <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="mode-title" onClick={(event) => event.stopPropagation()}>
-            <h2 id="mode-title">{boot.meta.amapConfigured ? "高德优先，失败就回示例" : packaged ? "当前是离线示例数据" : "当前是示例数据模式"}</h2>
+            <h2 id="mode-title">{boot.meta.amapConfigured ? "已配置高德，只展示返回的点" : "当前未接通高德实测"}</h2>
             <p>
-              省市区县、商圈评分和租金区间现在来自内置示例。能对上公开名单的区县，用名单里的真实商圈名；对不上的，仍按城市能级做结构估算。评分、竞品数、租金和客单都是估算，不是实测。
+              没有高德 Key 时，只展示公开商圈名录（46319943/BusinessDistrict），不编造周边门店数和画像。经营账用你填的租金、客单和工位假设。美团/抖音的团购价和销量要你自己录入，不填就不下竞品结论。
             </p>
             <p>公开商圈名来自 Luoyun 的 BusinessDistrict（46319943/BusinessDistrict，Apache-2.0）。</p>
             {process.env.JIAZHI_OFFLINE === "1" ? (
-              <p>这一份是自包含的离线页面。找商圈、测点位、保本、对比踩点和周边分布都嵌在文件里，双击用浏览器打开即可。店名、直线距离、客单和团购标签是示例，签约前要去现场核对。</p>
+              <p>这一份是离线页面，没有高德实测。可以做经营算账和落地核验，不会生成虚构门店。</p>
             ) : (
               <>
                 <p>
-                  服务端已经接好高德地图 Web 服务。配置环境变量 AMAP_WEB_KEY 后，区划、商圈、测算和周边详情会优先请求高德行政区划与周边 POI，铺到半径图和明细里。没有 Key，或者高德超时、超额、返回异常，都会自动回到贴合当地的示例分布，页面不会报错。
+                  配置环境变量 AMAP_WEB_KEY 后，500 米、1 公里、3 公里内只列出高德返回的写字楼、公寓、商场、高校、交通和美甲美睫店，以及直线距离。高德没返回时留空，不用示例店补上。
                 </p>
-                <p>Key 只留在服务端，不会发到浏览器。开启实时模式后，你填写的地址会作为检索词发给高德。</p>
+                <p>Key 只留在服务端，不会发到浏览器。检索词是你选的区县和地址。</p>
               </>
             )}
             <button className="primary" type="button" onClick={() => setModeOpen(false)}>

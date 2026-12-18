@@ -10,7 +10,8 @@ import {
   findDistrict,
   findProvince,
 } from "./geo";
-import { defaultInvestment, defaultScale, evaluate, tierLabel } from "./model";
+import { anchorOf, grainOf, MEITUAN_CHECK, provenanceOf } from "./grain";
+import { defaultCosts, defaultInvestment, defaultScale, evaluate, studioRentBand, studioTicket, tierLabel } from "./model";
 import { orderCircles } from "./order";
 
 export { orderCircles };
@@ -28,12 +29,18 @@ import type {
   SearchHit,
 } from "./types";
 
+export interface AmapPlace {
+  name: string;
+  kind: "mall" | "street" | "office" | "campus" | "metro";
+}
+
 export interface AmapSnap {
   nailCount: number | null;
   nailSaturated: boolean;
   malls: { name: string }[];
   campuses: number;
   beautyCount: number | null;
+  places: AmapPlace[];
 }
 
 interface Located extends PlaceRef {
@@ -315,19 +322,20 @@ function ticketFor(located: Located, type: CircleType): number {
 }
 
 function estimatedAdvice(name: string, type: CircleType, female: number, competitors: number, sinking: boolean): string {
+  const head = `${name}是结构片区，不是已核实的商场或美团商圈名，不要把它当成锚点。`;
   if (type === "县城核心街" || (sinking && type === "商业步行街")) {
-    return `${name}按主街样本推演，女性指数约 ${female}，竞品约 ${competitors} 家。先踩工作日和周末，再决定谈不谈租金。`;
+    return `${head}女性指数约 ${female}，竞品约 ${competitors} 家。先找真实主街外溢的公寓，月租按 1000–3000 元问。`;
   }
   if (type === "核心购物中心") {
-    return `${name}按城市能级放进商场样本，女性指数约 ${female}。先确认不是只有超市客，租金要用实报价替换模型区间。`;
+    return `${head}女性指数约 ${female}。先到美团核对真实综合体，再看周边写字楼或公寓，不要按商场一楼租金建模。`;
   }
   if (type === "大学城") {
-    return `${name}按高校片区推演，年轻客多、价格敏感，竞品约 ${competitors} 家。客单价不要套用市中心商场。`;
+    return `${head}年轻客多、价格敏感，竞品约 ${competitors} 家。客单价用 88–108 元，店开在校外公寓而不是底商橱窗。`;
   }
   if (type === "写字楼商圈") {
-    return `${name}按写字楼片区推演。先看午休和晚高峰有没有女性下楼，没有就不要按街铺自然客来估。`;
+    return `${head}先看同楼美业、门禁能不能上、夜间电梯是否安全，没有临街门头不算否决。`;
   }
-  return `${name}按社区入口推演，女性指数约 ${female}。适合看复购，先核入住率、竞品团购价和上下水。`;
+  return `${head}女性指数约 ${female}。社区公寓适合私域复购，先核入住率、团购价和水电是商用还是民用。`;
 }
 
 function generate(located: Located): CircleDraft[] {
@@ -336,19 +344,19 @@ function generate(located: Located): CircleDraft[] {
   const roll = hash(seed);
   const templates: { type: CircleType; name: string }[] = located.sinking
     ? [
-        { type: "核心购物中心", name: `${label}核心综合体` },
-        { type: "县城核心街", name: `${label}主商业街` },
-        { type: "社区商业", name: `${label}大社区入口` },
+        { type: "核心购物中心", name: `${label}综合体片区（结构）` },
+        { type: "县城核心街", name: `${label}主街片区（结构）` },
+        { type: "社区商业", name: `${label}社区片区（结构）` },
         roll > 0.55
-          ? { type: "大学城", name: `${label}学校片区` }
-          : { type: "商业步行街", name: `${label}老城十字街` },
+          ? { type: "大学城", name: `${label}学校片区（结构）` }
+          : { type: "商业步行街", name: `${label}老城片区（结构）` },
       ]
     : [
-        { type: "核心购物中心", name: `${label}核心商场` },
-        { type: "商业步行街", name: `${label}主步行街` },
-        { type: "写字楼商圈", name: `${label}写字楼片区` },
-        { type: "社区商业", name: `${label}社区商业` },
-        ...(located.tier <= 3 || roll > 0.45 ? [{ type: "大学城" as const, name: `${label}高校片区` }] : []),
+        { type: "核心购物中心", name: `${label}商场片区（结构）` },
+        { type: "商业步行街", name: `${label}步行街片区（结构）` },
+        { type: "写字楼商圈", name: `${label}写字楼片区（结构）` },
+        { type: "社区商业", name: `${label}社区片区（结构）` },
+        ...(located.tier <= 3 || roll > 0.45 ? [{ type: "大学城" as const, name: `${label}高校片区（结构）` }] : []),
       ];
   return templates.map((item) => {
     const jitter = hash(`${seed}|${item.type}`);
@@ -392,6 +400,16 @@ function present(draft: CircleDraft, located: Located, quality: SampleQuality, n
   const area = scale.area;
   const techs = scale.techs;
   const investment = defaultInvestment(located.tier, located.sinking, located.strong, shopType);
+  const [rentMin, rentMax] = studioRentBand(located.tier, located.sinking, located.strong);
+  const ticket = studioTicket(located.tier, located.sinking);
+  const grain = grainOf(draft.type, draft.name);
+  const provenance = provenanceOf(quality);
+  const anchor = anchorOf(draft.name, quality);
+  const studioNote =
+    provenance === "结构估算"
+      ? "结构片区没有核实过的商场名，这里不补造锚点。"
+      : `核心锚点沿用已收录名称：${anchor}。`;
+  const advice = `${provenance} · ${grain}${anchor ? ` · 锚点 ${anchor}` : ""}。这是名录或检索到的名称，不是客流、竞品数或美团销量。`;
   const baseline: Baseline = {
     id: draft.id,
     source: quality === "amap" ? "amap" : "sample",
@@ -410,23 +428,25 @@ function present(draft: CircleDraft, located: Located, quality: SampleQuality, n
     competitors: draft.competitors,
     carrier: draft.carrier,
     spending: draft.spending,
-    rentMin: draft.rentMin,
-    rentMax: draft.rentMax,
-    recommendedTicket: draft.ticket,
+    rentMin,
+    rentMax,
+    recommendedTicket: ticket,
     energy: draft.energy,
-    advice: draft.advice,
-    highlights: draft.highlights,
+    advice,
+    highlights: [...new Set([...draft.highlights, grain, provenance])],
     addressHint: `${located.province}${located.city === "市辖区" ? "" : located.city}${located.district} ${draft.name}`,
-    note,
+    note: [note, studioNote, MEITUAN_CHECK].filter(Boolean).join(""),
   };
   const prefill: EvalInput = {
     shopType,
     area,
-    rent: Math.round((draft.rentMin + draft.rentMax) / 2),
-    ticket: draft.ticket,
+    rent: Math.round((rentMin + rentMax) / 2),
+    ticket,
     techs,
     investment,
     address: draft.name,
+    ordersPerTech: 5,
+    ...defaultCosts(shopType),
   };
   const result = evaluate(baseline, prefill);
   return {
@@ -438,8 +458,8 @@ function present(draft: CircleDraft, located: Located, quality: SampleQuality, n
     type: draft.type,
     shopType,
     energy: draft.energy,
-    advice: draft.advice,
-    highlights: draft.highlights,
+    advice,
+    highlights: baseline.highlights,
     addressHint: baseline.addressHint,
     quality,
     female: draft.female,
@@ -447,15 +467,18 @@ function present(draft: CircleDraft, located: Located, quality: SampleQuality, n
     competitors: draft.competitors,
     carrier: draft.carrier,
     spending: draft.spending,
-    rentMin: draft.rentMin,
-    rentMax: draft.rentMax,
-    ticket: draft.ticket,
+    rentMin,
+    rentMax,
+    ticket,
     area,
     techs,
     investment,
     score: result.score,
     grade: result.grade,
     dimensions: result.dimensions,
+    grain,
+    anchor,
+    provenance,
     profit: result.economics.expectedProfit,
     paybackMonths: result.economics.paybackMonths,
     dailyBreakEven: result.economics.dailyBreakEven,
@@ -472,19 +495,57 @@ function listQuality(cards: CircleCard[]): SampleQuality {
 }
 
 function noteFor(cards: CircleCard[], source: "sample" | "amap"): string {
+  if (cards.length === 0) {
+    return "当前未接通高德实测，以下仅展示公开商圈名录（来自 46319943/BusinessDistrict），不编造周边门店数和画像。这个区县名录里没有商圈名，可以直接去做经营算账。";
+  }
   const hasPublic = cards.some((card) => card.quality === "public");
   const hasCurated = cards.some((card) => card.quality === "curated");
-  const hasEstimated = cards.some((card) => card.quality === "estimated");
+  const focus = focusLine(cards[0]);
+  const head = focus ? `${focus}${MEITUAN_CHECK}` : MEITUAN_CHECK;
   if (hasPublic && hasCurated) {
-    return `公开商圈名来自 ${PUBLIC_CIRCLE_CREDIT}，并保留精选样本。评分、竞品和租金都是估算，不是实测。`;
+    return `${head}公开商圈名来自 ${PUBLIC_CIRCLE_CREDIT}，并保留已收录的精选名称。没有客流指数，也没有美团销量。`;
   }
   if (hasPublic) {
-    return `这个区县的商圈名来自 ${PUBLIC_CIRCLE_CREDIT}。评分、竞品和租金是模型估算，不是实测。`;
+    return `${head}这个区县的商圈名来自 ${PUBLIC_CIRCLE_CREDIT}。没有客流指数，也没有美团销量。`;
   }
-  if (source === "amap") return "已用高德 POI 校正竞品规模。评分、竞品和租金仍是估算，不是实测。";
-  if (hasCurated && hasEstimated) return "精选样本和结构估算放在一起。评分、竞品和租金都是估算，不是实测。";
-  if (hasCurated) return "这个区县有精选商圈样本。评分、竞品和租金是模型估算，不是实测。";
-  return "这个区县没有公开商圈名，以下按城市能级做结构估算。评分、竞品和租金不是实测。";
+  if (source === "amap") return `${head}片区名称来自高德 POI 检索。点名不是核销，也不是人口画像。`;
+  if (hasCurated) return `${head}这里用的是已收录名称，不是推算出来的商圈，也不是美团销量。`;
+  return `${head}当前没有可展示的商圈名。不编造。`;
+}
+
+const FOCUS_DISTRICTS = new Set(["椒江区", "黄岩区", "路桥区", "临海市", "温岭市", "玉环市"]);
+
+function focusLine(card: CircleCard | undefined): string {
+  if (!card || card.province !== "浙江省") return "";
+  if (card.city === "杭州市") return "杭州按片区看：核心综合体、主商业街、社区生活圈、写字楼片区和大学城分开筛。锚点只用已收录名称。";
+  if (card.city === "台州市" && FOCUS_DISTRICTS.has(card.district)) {
+    return `${card.district}按美团式片区标注。椒江、临海、温岭有精选锚点；黄岩、路桥、玉环若只有结构片区，说明公开名录没有具体商场名。`;
+  }
+  return "";
+}
+
+function amapDrafts(located: Located, snap: AmapSnap): CircleDraft[] {
+  const places = snap.places ?? [];
+  if (places.length === 0) return [];
+  const nail = snap.nailCount;
+  return places.slice(0, 8).map((place, index) => {
+    const type: CircleType =
+      place.kind === "mall" ? "核心购物中心" : place.kind === "street" ? "商业步行街" : place.kind === "campus" ? "大学城" : "写字楼商圈";
+    const base = generate(located).find((item) => item.type === type) ?? generate(located)[0];
+    const kindLabel = { mall: "购物中心", street: "商业街", office: "写字楼", campus: "高校", metro: "地铁站" }[place.kind];
+    const name = place.kind === "metro" ? `${place.name.replace(/站$/, "")}片区` : place.name;
+    const heat = nail === null ? "" : `区县美甲相关 POI 约 ${nail}${snap.nailSaturated ? "+" : ""} 条，这是检索条数，不是核销。`;
+    return {
+      ...base,
+      id: `amap-${located.district}-${place.kind}-${index}`,
+      name: name.slice(0, 40),
+      type,
+      competitors: Math.max(1, nail === null ? base.competitors : Math.round(nail / Math.max(places.length, 1))),
+      advice: `${name}来自高德${kindLabel}检索，只说明这个点存在。${heat}按外溢写字楼或公寓工作室看，月租不要套商场一楼。`,
+      highlights: ["高德实测聚类", grainOf(type, name), kindLabel],
+      energy: located.sinking ? "县城核心" : located.tier <= 2 ? "城市级" : "区域级",
+    };
+  });
 }
 
 function overlapsName(left: string, right: string): boolean {
@@ -521,8 +582,8 @@ function publicDrafts(located: Located): CircleDraft[] {
         name,
         type,
         competitors,
-        advice: `${name}是公开商圈名。评分、约 ${competitors} 家竞品和租金区间按${tierLabel(located.tier)}估算，不是实测。`,
-        highlights: ["公开商圈", "估算", type],
+        advice: `${name}来自公开商圈名录，不是美团实时热度。片区按名称归成${grainOf(type, name)}。竞品约 ${competitors} 家，是估算。工作室月租按 1000–3000 元参考，不是商场底商。`,
+        highlights: ["公开名录", grainOf(type, name), type],
         energy: located.sinking ? "县城核心" : located.tier <= 2 ? "城市级" : "区域级",
       };
     },
@@ -535,37 +596,13 @@ export function listCircles(input: Partial<PlaceRef>, snap?: AmapSnap | null): C
     (item) => item.province === located.province && item.city === located.city && item.district === located.district,
   );
   const named = publicDrafts(located).filter((item) => !curated.some((draft) => overlapsName(draft.name, item.name)));
-  let drafts = [...curated];
-  let usedAmap = false;
-  if (snap && snap.malls.length >= 2 && curated.length === 0 && named.length === 0) {
-    const nail = snap.nailCount ?? Math.max(2, snap.malls.length);
-    drafts = snap.malls.slice(0, 4).map((mall, index) => {
-      const base = generate(located).find((item) => item.type === "核心购物中心") ?? generate(located)[0];
-      return {
-        ...base,
-        id: `amap-${located.district}-${index}`,
-        name: mall.name,
-        type: "核心购物中心" as const,
-        competitors: Math.max(1, Math.round(nail / Math.min(snap.malls.length, 4))),
-        carrier: Math.min(94, base.carrier + 4),
-        advice: `${mall.name}来自高德购物中心检索。区县美甲相关 POI 约 ${nail}${snap.nailSaturated ? "+" : ""} 条，租金仍按${tierLabel(located.tier)}估算。`,
-        highlights: ["高德 POI", "购物中心", tierLabel(located.tier)],
-        energy: located.sinking ? "县城核心" : "区域级",
-      };
-    });
-    if (snap.campuses > 0) {
-      const campus = generate(located).find((item) => item.type === "大学城");
-      if (campus) drafts.push({ ...campus, advice: `${campus.name}附近有高校类 POI，按大学城样本估算，客单价不要套商场。` });
-    }
-    usedAmap = true;
-  } else {
-    drafts = [...curated, ...named];
-    if (named.length === 0 && drafts.length < 4) {
-      const generated = generate(located).filter((item) => !drafts.some((draft) => draft.type === item.type));
-      drafts = [...drafts, ...generated].slice(0, 6);
-    }
-    if (drafts.length === 0) drafts = generate(located);
+  const measured = snap ? amapDrafts(located, snap) : [];
+  let drafts = [...curated, ...named];
+  for (const item of measured) {
+    if (!drafts.some((draft) => overlapsName(draft.name, item.name))) drafts.push(item);
   }
+  let usedAmap = measured.length > 0;
+  drafts = drafts.filter((item) => !item.id.startsWith("est-"));
   if (snap && snap.nailCount !== null && !usedAmap && drafts.length > 0) {
     const current = drafts.reduce((sum, item) => sum + item.competitors, 0) || 1;
     const weight = snap.nailSaturated ? 0.15 : 0.3;

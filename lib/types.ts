@@ -1,5 +1,11 @@
-export const SHOP_TYPES = ["商场店", "街铺", "写字楼工作室", "社区底商"] as const;
+export const SHOP_TYPES = ["写字楼工作室", "公寓工作室", "社区底商", "街铺", "商场店"] as const;
 export type ShopType = (typeof SHOP_TYPES)[number];
+
+export const GRAINS = ["核心综合体", "主商业街", "社区生活圈", "写字楼片区", "大学城"] as const;
+export type Grain = (typeof GRAINS)[number];
+
+export const PROVENANCE = ["高德实测聚类", "公开名录", "精选样本", "结构估算"] as const;
+export type Provenance = (typeof PROVENANCE)[number];
 
 export const CIRCLE_TYPES = [
   "核心购物中心",
@@ -59,23 +65,58 @@ export interface Warning {
   detail: string;
 }
 
+export interface CostLine {
+  key: string;
+  label: string;
+  /** 占预估月营业额的比例。房租和水电是固定金额，这里仍给出占营业额的结果，方便对照。 */
+  rate: number;
+  amount: number;
+}
+
 export interface Economics {
-  fixed: number;
-  fixedBreakdown: { rent: number; labor: number; property: number; other: number };
-  contributionPerOrder: number;
+  commissionRate: number;
+  platformRate: number;
+  brandRate: number;
+  materialRate: number;
+  managerRate: number;
+  utilities: number;
   variableRate: number;
-  monthlyBreakEvenOrders: number;
+  contributionRate: number;
+  contributionPerOrder: number;
+  /** 不含水电：月租金 ÷ 贡献率 */
+  breakEvenRevenueExUtility: number;
+  /** 含预估水电物业：(月租金 + 月水电) ÷ 贡献率 */
+  breakEvenRevenue: number;
+  dailyBreakEvenExUtility: number;
+  /** 含预估水电的日保本单数，按自然月 30 天摊 */
   dailyBreakEven: number;
+  monthlyBreakEvenOrders: number;
+  calendarDays: number;
+  openDays: number;
   dailyCapacity: number;
+  utilization: number;
+  /** 顾问假设的每人每天单量，常见 4–6，不是客流预测。 */
+  ordersPerTech: number;
   capacityLoad: number;
   suggestedMaxRent: number;
   expectedOrders: number;
   expectedRevenue: number;
-  expectedProfit: number;
-  paybackMonths: number | null;
   rentRatio: number;
-  openDays: number;
-  utilization: number;
+  /** 扣除变动项和房租、不扣水电 */
+  grossProfitExUtility: number;
+  grossMarginExUtility: number;
+  /** 再扣水电物业之后的月净利润 */
+  expectedProfit: number;
+  profitMargin: number;
+  /** 最保守基准：变动扣点 75%、房租占营业额 10% 时，不含水电毛利率 */
+  benchmarkMarginExUtility: number;
+  paybackMonthsExUtility: number | null;
+  paybackMonths: number | null;
+  /** 单量按假设下降 30% 后的月营收和扣水电净利润。 */
+  slowRevenue: number;
+  slowProfit: number;
+  slowLoss: boolean;
+  lines: CostLine[];
 }
 
 export interface EvalInput {
@@ -85,6 +126,24 @@ export interface EvalInput {
   ticket: number;
   techs: number;
   investment: number;
+  /** 占营业额。缺省时按最保守口径补齐。 */
+  commissionRate?: number;
+  platformRate?: number;
+  brandRate?: number;
+  materialRate?: number;
+  managerRate?: number;
+  /** 月水电物业，元 */
+  utilities?: number;
+  /** 每人每天假设单量，4–6 */
+  ordersPerTech?: number;
+  /** 顾问在美团/抖音看到的主推团购价，未填则不判断 */
+  price1?: number;
+  price2?: number;
+  price3?: number;
+  /** lt100 | b100 | b300 | b1000 */
+  volumeBand?: string;
+  /** 同楼或 500 米内同类工作室数量 */
+  nearbyStudios?: number;
   address?: string;
 }
 
@@ -154,6 +213,10 @@ export interface CircleCard {
   score: number;
   grade: Grade;
   dimensions: DimensionScore[];
+  grain: Grain;
+  /** 只使用已收录名称或高德返回的点名；结构估算不填。 */
+  anchor?: string;
+  provenance: Provenance;
   profit: number;
   paybackMonths: number | null;
   dailyBreakEven: number;

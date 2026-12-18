@@ -1,4 +1,4 @@
-import type { AmapSnap } from "./dataset";
+import type { AmapPlace, AmapSnap } from "./dataset";
 
 const ORIGIN = "https://restapi.amap.com";
 const cache = new Map<string, { at: number; value: unknown }>();
@@ -80,24 +80,50 @@ function inDistrict(rows: { name: string; address: string; adname: string }[], d
   return matched.length > 0 ? matched : rows;
 }
 
+function namedPlaces(
+  data: unknown,
+  district: string,
+  kind: AmapPlace["kind"],
+  limit: number,
+): AmapPlace[] {
+  return inDistrict(readPois(data), district)
+    .slice(0, limit)
+    .map((item) => ({ name: item.name, kind }));
+}
+
 export async function scanDistrict(city: string, district: string): Promise<AmapSnap | null> {
   const cityName = amapKeyword(city === "市辖区" || city === "自定义" ? district : city);
   if (!cityName) return null;
-  const [nailData, mallData, campusData] = await Promise.all([
-    amapGet("/v3/place/text", { keywords: "美甲", city: cityName, citylimit: "true", offset: "20", page: "1", extensions: "base" }),
-    amapGet("/v3/place/text", { keywords: "购物中心", city: cityName, citylimit: "true", offset: "8", page: "1", extensions: "base" }),
-    amapGet("/v3/place/text", { keywords: "大学", city: cityName, citylimit: "true", offset: "8", page: "1", extensions: "base" }),
+  const query = { city: cityName, citylimit: "true", extensions: "base", page: "1" };
+  const [nailData, mallData, campusData, streetData, officeData, metroData] = await Promise.all([
+    amapGet("/v3/place/text", { ...query, keywords: "美甲", offset: "20" }),
+    amapGet("/v3/place/text", { ...query, keywords: "购物中心", offset: "8" }),
+    amapGet("/v3/place/text", { ...query, keywords: "大学", offset: "6" }),
+    amapGet("/v3/place/text", { ...query, keywords: "步行街", offset: "6" }),
+    amapGet("/v3/place/text", { ...query, keywords: "写字楼", offset: "6" }),
+    amapGet("/v3/place/text", { ...query, keywords: "地铁站", offset: "4" }),
   ]);
-  if (!nailData && !mallData && !campusData) return null;
+  if (!nailData && !mallData && !campusData && !streetData && !officeData && !metroData) return null;
   const nails = inDistrict(readPois(nailData), district);
-  const malls = inDistrict(readPois(mallData), district).slice(0, 4);
-  const campuses = inDistrict(readPois(campusData), district);
+  const malls = namedPlaces(mallData, district, "mall", 4);
+  const campuses = namedPlaces(campusData, district, "campus", 2);
+  const streets = namedPlaces(streetData, district, "street", 3);
+  const offices = namedPlaces(officeData, district, "office", 3);
+  const metros = namedPlaces(metroData, district, "metro", 2);
+  const seen = new Set<string>();
+  const places = [...malls, ...streets, ...offices, ...campuses, ...metros].filter((item) => {
+    const key = item.name.replace(/\s/g, "");
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   return {
     nailCount: nailData ? nails.length : null,
     nailSaturated: nails.length >= 20,
     malls: malls.map((item) => ({ name: item.name })),
     campuses: campuses.length,
     beautyCount: null,
+    places,
   };
 }
 

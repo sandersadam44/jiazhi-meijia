@@ -1,6 +1,6 @@
 import type { PersistedState } from "./types";
 
-export const STORAGE_KEY = "jia-zhi.v1";
+export const STORAGE_KEY = "jia-zhi.v2";
 
 export function emptyState(): PersistedState {
   return { spots: [], checks: {}, notes: {} };

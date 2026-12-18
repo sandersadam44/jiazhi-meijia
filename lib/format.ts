@@ -41,7 +41,9 @@ export function paybackLabel(months: number | null): string {
 
 export function percent(ratio: number): string {
   if (!Number.isFinite(ratio)) return "—";
-  return `${Math.round(ratio * 100)}%`;
+  const rounded = Math.round(ratio * 1000) / 10;
+  const text = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+  return `${text}%`;
 }
 
 export function signedWan(value: number): string {

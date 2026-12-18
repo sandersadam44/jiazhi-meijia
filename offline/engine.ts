@@ -1,6 +1,6 @@
 import { listCircles, resolveBaseline, searchPlaces } from "../lib/dataset";
 import { installOffline, type OfflineEngine, type OfflineQuery } from "../lib/offline-bridge";
-import { buildSample } from "../lib/surround-sample";
+import { unavailableSurround } from "../lib/surround-view";
 import type { PlaceRef } from "../lib/types";
 
 function baselineFor(query: OfflineQuery) {
@@ -23,10 +23,10 @@ export function createOfflineEngine(): OfflineEngine {
     },
     evaluate(query: OfflineQuery) {
       const baseline = baselineFor(query);
-      return { baseline, surround: buildSample(baseline) };
+      return { baseline, surround: unavailableSurround(baseline.name) };
     },
     surround(query: OfflineQuery) {
-      return buildSample(baselineFor(query));
+      return unavailableSurround(baselineFor(query).name);
     },
   };
 }

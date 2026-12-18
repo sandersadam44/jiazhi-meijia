@@ -386,6 +386,10 @@ textarea { min-height: 76px; padding: 10px 12px; resize: vertical; }
 .stat.bad b { color: var(--bad); }
 .stat.ok b { color: var(--good); }
 .split { margin-top: 8px; color: var(--muted); font-size: 12px; }
+.cost-box { margin-top: 12px; }
+.cost-table { margin-top: 10px; }
+.cost-table td { padding: 5px 0; }
+.cost-table td:last-child { text-align: right; }
 details { margin-top: 12px; }
 details summary { cursor: pointer; color: var(--rose-deep); }
 details ul { padding-left: 18px; color: var(--muted); font-size: 13px; }

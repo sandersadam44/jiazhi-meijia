@@ -2,10 +2,10 @@ import { CHECKS } from "../lib/checklist";
 import { CURATED } from "../lib/curated";
 import { listCircles, resolveBaseline, searchPlaces } from "../lib/dataset";
 import { GEO, findDistrict } from "../lib/geo";
+import { judgeField } from "../lib/field";
 import { DIMENSIONS, evaluate, parseEvalInput } from "../lib/model";
 import { buildReport } from "../lib/report";
-import { buildSample } from "../lib/surround-sample";
-import { priceBands, walkMinutes, within } from "../lib/surround-view";
+import { walkMinutes } from "../lib/surround-view";
 
 function assert(condition: unknown, message: string) {
   if (!condition) throw new Error(message);
@@ -30,26 +30,18 @@ for (const circle of CURATED) {
   assert(findDistrict(circle.province, circle.city, circle.district), `样本区划不存在：${circle.province}/${circle.city}/${circle.district}（${circle.name}）`);
 }
 
-const flags = [
-  ["hz-sc-hubin", 84, 96],
-  ["cd-jj-taikoo", 78, 90],
-  ["sz-ns-coast", 82, 96],
-  ["sz-ft-hqb", 0, 66],
-  ["hz-sc-hefang", 0, 70],
-  ["dl-dl-old", 0, 74],
-  ["tz-lh-ziyang", 64, 80],
-  ["sz-ks-wanda", 78, 92],
-  ["zz-zm-shangdu", 0, 74],
-] as const;
+const flags = ["hz-sc-hubin", "cd-jj-taikoo", "sz-ns-coast", "sz-ft-hqb", "hz-sc-hefang", "dl-dl-old", "tz-lh-ziyang", "sz-ks-wanda", "zz-zm-shangdu"] as const;
 
 const board: string[] = [];
-for (const [id, min, max] of flags) {
+for (const id of flags) {
   const circle = CURATED.find((item) => item.id === id);
   assert(circle, `缺少样本 ${id}`);
   const card = listCircles({ province: circle!.province, city: circle!.city, district: circle!.district }).circles.find((item) => item.id === id);
   assert(card, `列表里没有 ${id}`);
-  board.push(`${id} ${card!.score} ${card!.grade} 净利${card!.profit} 竞品${card!.competitors}`);
-  assert(card!.score >= min && card!.score <= max, `${id} 分数 ${card!.score} 不在 ${min}-${max}`);
+  board.push(`${id} ${card!.provenance} ${card!.grain} 月租${card!.rentMin}-${card!.rentMax}`);
+  assert(card!.rentMax <= 3000 && card!.rentMin >= 1000, `${id} 月租不是工作室区间`);
+  assert(!card!.advice.includes("女性指数"), `${id} 文案还在写女性指数`);
+  assert(card!.shopType === "写字楼工作室" || card!.shopType === "公寓工作室", `${id} 默认店型不是工作室`);
 }
 
 const linhai = listCircles({ province: "浙江省", city: "台州市", district: "临海市" });
@@ -65,8 +57,8 @@ assert(!shangcheng.sinking && shangcheng.hint === null, "上城不应降级");
 assert(shangcheng.quality === "curated" || shangcheng.quality === "mixed", "上城应有精选样本");
 
 const handan = listCircles({ province: "河北省", city: "邯郸市", district: "中心城区" });
-assert(handan.circles.length >= 4, "邯郸结构估算不足");
-assert(handan.quality === "estimated", `邯郸质量应为估算，实际 ${handan.quality}`);
+assert(handan.circles.every((item) => item.provenance !== "结构估算"), "没有名录时不应编造结构商圈");
+assert((handan.note ?? "").includes("不编造"), "空名录应说明不编造");
 
 const nanjingRoad = searchPlaces("上海南京西路");
 assert(nanjingRoad[0]?.circleId === "sh-ja-nanjingx", `上海南京西路应命中静安，实际 ${nanjingRoad[0]?.label} ${nanjingRoad[0]?.city}`);
@@ -85,11 +77,11 @@ assert(custom.sinking || custom.district.includes("县") || custom.name.includes
 assert(Number.isFinite(evaluate(custom, { shopType: "街铺", area: 30, rent: 3000, ticket: 98, techs: 2, investment: 8 }).score), "自定义地址分数不是数字");
 
 const wangjiang = shangcheng.circles.find((item) => item.id === "hz-sc-wangjiang");
-assert(wangjiang && wangjiang.profit > 5000 && wangjiang.grade === "强烈推荐", "望江社区应是算得过来的强烈推荐");
+assert(wangjiang && wangjiang.grain === "社区生活圈", "望江应标成社区生活圈");
 const nanjing = listCircles({ province: "上海市", city: "市辖区", district: "静安区" }).circles.find((item) => item.id === "sh-ja-nanjingx");
-assert(nanjing && nanjing.profit < 0 && nanjing.tight, "南京西路应按参考租金显示模型偏紧");
-assert(listCircles({ province: "广东省", city: "深圳市", district: "福田区" }).circles.find((item) => item.id === "sz-ft-hqb")?.grade === "谨慎", "华强北应为谨慎");
-assert(shangcheng.circles.find((item) => item.id === "hz-sc-hefang")?.grade === "谨慎", "河坊街应为谨慎");
+assert(nanjing && nanjing.rentMax <= 3000, "南京西路参考月租应按工作室，而不是商场底商");
+assert(listCircles({ province: "广东省", city: "深圳市", district: "福田区" }).circles.some((item) => item.id === "sz-ft-hqb"), "华强北名称应保留");
+assert(shangcheng.circles.some((item) => item.id === "hz-sc-hefang"), "河坊街名称应保留");
 
 const hubin = shangcheng.circles.find((item) => item.id === "hz-sc-hubin");
 assert(hubin, "没有湖滨");
@@ -126,31 +118,23 @@ const report = buildReport({
 });
 assert(report.includes("保本") && report.includes("湖滨银泰") && report.includes("晚上人还可以"), "报告内容不完整");
 
-const around = buildSample(hubin!.baseline);
-const inner = within(around.pois, 500);
-const mid = within(around.pois, 1000);
-const outer = within(around.pois, 3000);
-assert(inner.some((item) => item.group === "competitor"), "500 米圈没有竞品");
-assert(outer.length > mid.length && mid.length > inner.length, "半径扩大后点位没有变多");
 assert(walkMinutes(500) === 6 && walkMinutes(1000) === 12, "步行分钟折算不对");
-assert(new Set(around.pois.map((item) => item.id)).size === around.pois.length, "周边点位 id 重复");
-assert(around.pois.every((item) => item.distance <= 3000 && item.angle >= 0 && item.angle < 360), "点位超出 3 公里或角度非法");
-const hubinBands = priceBands(around.pois, 1000, around.context);
-assert(Math.abs(hubinBands.reduce((sum, item) => sum + item.share, 0) - 1) < 0.001, "价格带占比没有加总");
+const blank = judgeField(hubin!.prefill);
+assert(!blank.ready && blank.lines[0].includes("待录入"), "未填实况不应下竞品结论");
+const crowded = judgeField({ ...hubin!.prefill, price1: 39.9, price2: 88, price3: 108, volumeBand: "b300", nearbyStudios: 3 });
+assert(crowded.ready && crowded.lines.some((line) => line.includes("恶性内卷")), "39.9 应标成低价内卷");
+const steady = evaluate(hubin!.baseline, { ...hubin!.prefill, rent: 2600, ticket: 100, techs: 2, ordersPerTech: 5, utilities: 0, commissionRate: 0.5, platformRate: 0.07, brandRate: 0.1, materialRate: 0.03, managerRate: 0.05 });
+assert(Math.abs(steady.economics.variableRate - 0.75) < 1e-9, "最保守变动扣点不是 75%");
+assert(Math.abs(steady.economics.contributionRate - 0.25) < 1e-9, "贡献率不是 25%");
+const revenue = steady.economics.expectedRevenue;
+assert(revenue === Math.round(2 * 5 * 26 * 100), `月营收应按工位假设，实际 ${revenue}`);
+assert(steady.economics.suggestedMaxRent === Math.floor(revenue * 0.1), "极限月租不是营收的 10%");
+assert(Math.abs(steady.economics.grossMarginExUtility - 0.15) < 0.02, "房租约占 10% 时不含水电毛利率应接近 15%");
+assert(steady.economics.slowRevenue === Math.round(revenue * 0.7), "淡季营收没有按 70%");
 const ziyang = linhai.circles.find((item) => item.id === "tz-lh-ziyang");
-assert(ziyang && !buildSample(ziyang.baseline).pois.some((item) => item.subtype.includes("地铁")), "临海示例不应出现地铁");
-const ziyangAround = ziyang ? buildSample(ziyang.baseline) : undefined;
-const ziyangBands = ziyangAround ? priceBands(ziyangAround.pois, 1000, ziyangAround.context) : [];
-assert(ziyangBands.find((item) => item.band === "引流")?.crowded, "临海低价带应标成偏挤");
-assert(ziyangBands.some((item) => item.band === "高端" && !item.gap && item.count === 0), "临海高端带不应被标成空位");
-const liangzhu = listCircles({ province: "浙江省", city: "杭州市", district: "余杭区" }).circles.find((item) => item.id === "hz-yh-liangzhu");
-assert(liangzhu && priceBands(buildSample(liangzhu.baseline).pois, 1000, buildSample(liangzhu.baseline).context).some((item) => item.gap), "良渚应有价格带空位");
-const hqb = listCircles({ province: "广东省", city: "深圳市", district: "福田区" }).circles.find((item) => item.id === "sz-ft-hqb");
-const hqbHeat = hqb ? buildSample(hqb.baseline).heat.find((item) => item.period === "周末下午") : undefined;
-const hubinHeat = around.heat.find((item) => item.period === "周末下午");
-assert(hqbHeat && hubinHeat && hqbHeat.score < hubinHeat.score, "华强北周末女性活跃度应低于湖滨");
-const campus = listCircles({ province: "浙江省", city: "杭州市", district: "余杭区" }).circles.find((item) => item.id === "hz-yh-cangqian");
-assert(campus && within(buildSample(campus.baseline).pois, 1000).some((item) => item.subtype === "高校"), "大学城 1 公里内应有高校");
+assert(ziyang && ziyang.grain === "主商业街" && ziyang.provenance === "精选样本", "临海紫阳街应是精选主商业街");
+const huangyan = listCircles({ province: "浙江省", city: "台州市", district: "黄岩区" });
+assert(!huangyan.circles.some((item) => /万达|银泰|吾悦|宝龙/.test(item.name)), "黄岩不应编造商场名");
 const tonglu = listCircles({ province: "浙江省", city: "杭州市", district: "桐庐县" });
 assert(tonglu.circles.some((item) => item.name === "分水" && item.quality === "public"), "桐庐应显示公开商圈分水");
 assert(tonglu.circles.every((item) => item.quality === "public"), "桐庐有公开商圈名时不应再混入结构估算名");

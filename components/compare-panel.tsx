@@ -1,6 +1,6 @@
 import { CHECKS, PERIODS, type Period } from "../lib/checklist";
 import { paybackLabel, percent, wanYuan, yuan } from "../lib/format";
-import type { DimensionScore, SavedSpot } from "../lib/types";
+import type { SavedSpot } from "../lib/types";
 
 export function ComparePanel({
   spots,
@@ -56,7 +56,7 @@ export function ComparePanel({
         </div>
       ) : (
         <div className="card" style={{ padding: 12 }}>
-          {spots.length < 2 ? <p className="quiet">再加一个点位，就能看出哪一项更好。分数和租金是估算。</p> : <p className="quiet">高亮是该项更优：分数和净利取高，租金、保本单数和回本取低。这些数字是估算。</p>}
+          {spots.length < 2 ? <p className="quiet">再加一个点位，就能并排看经营账。数字来自你填的租金、客单和工位假设。</p> : <p className="quiet">高亮表示该项更优：净利取高，租金、保本和回本取低。</p>}
           <div className="compare-wrap">
             <table>
               <thead>
@@ -75,11 +75,12 @@ export function ComparePanel({
                 </tr>
               </thead>
               <tbody>
-                <Metric label="总分" spots={spots} pick={(spot) => spot.result.score} mode="max" text={(spot) => `${spot.result.score} · ${spot.result.grade}`} />
                 <Metric label="月租" spots={spots} pick={(spot) => spot.inputs.rent} mode="min" text={(spot) => `${yuan(spot.inputs.rent)} 元`} />
-                <Metric label="日保本" spots={spots} pick={(spot) => spot.result.economics.dailyBreakEven} mode="min" text={(spot) => `${spot.result.economics.dailyBreakEven} 单`} />
-                <Metric label="占产能" spots={spots} pick={(spot) => spot.result.economics.capacityLoad} mode="min" text={(spot) => percent(spot.result.economics.capacityLoad)} />
-                <Metric label="月净利" spots={spots} pick={(spot) => spot.result.economics.expectedProfit} mode="max" text={(spot) => wanYuan(spot.result.economics.expectedProfit)} />
+                <Metric label="日保本（含水电）" spots={spots} pick={(spot) => spot.result.economics.dailyBreakEven} mode="min" text={(spot) => `${spot.result.economics.dailyBreakEven} 单`} />
+                <Metric label="不含水电毛利" spots={spots} pick={(spot) => spot.result.economics.grossProfitExUtility} mode="max" text={(spot) => wanYuan(spot.result.economics.grossProfitExUtility)} />
+                <Metric label="扣水电后净利" spots={spots} pick={(spot) => spot.result.economics.expectedProfit} mode="max" text={(spot) => wanYuan(spot.result.economics.expectedProfit)} />
+                <Metric label="房租占营收" spots={spots} pick={(spot) => spot.result.economics.rentRatio} mode="min" text={(spot) => percent(spot.result.economics.rentRatio)} />
+                <Metric label="淡季净利" spots={spots} pick={(spot) => spot.result.economics.slowProfit} mode="max" text={(spot) => wanYuan(spot.result.economics.slowProfit)} />
                 <Metric
                   label="回本"
                   spots={spots}
@@ -87,16 +88,6 @@ export function ComparePanel({
                   mode="min"
                   text={(spot) => paybackLabel(spot.result.economics.paybackMonths)}
                 />
-                {(["female", "beauty", "competition", "carrier", "spending", "rentValue"] as DimensionScore["key"][]).map((key) => (
-                  <Metric
-                    key={key}
-                    label={spots[0].result.dimensions.find((item) => item.key === key)?.label ?? key}
-                    spots={spots}
-                    pick={(spot) => spot.result.dimensions.find((item) => item.key === key)?.score ?? 0}
-                    mode="max"
-                    text={(spot) => String(spot.result.dimensions.find((item) => item.key === key)?.score ?? "—")}
-                  />
-                ))}
               </tbody>
             </table>
           </div>

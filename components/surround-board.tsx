@@ -6,8 +6,6 @@ import {
   LAYER_META,
   RADII,
   layerColor,
-  opportunity,
-  priceBands,
   radiusLabel,
   within,
   type Radius,
@@ -99,7 +97,6 @@ export function SurroundBoard({
   const waiting = query ? busy : loading;
   const visible = useMemo(() => (data ? within(data.pois, radius).filter((item) => layers[item.layer]) : []), [data, radius, layers]);
   const listed = useMemo(() => (data ? within(data.pois, radius).filter((item) => item.group === group) : []), [data, radius, group]);
-  const bands = useMemo(() => (data ? priceBands(data.pois, radius, data.context) : []), [data, radius]);
   const competitors = useMemo(() => (data ? within(data.pois, radius).filter((item) => item.group === "competitor") : []), [data, radius]);
   const dots = useMemo(() => placeDots(visible, radius), [visible, radius]);
   const selected = data?.pois.find((item) => item.id === selectedId && item.distance <= radius) ?? visible[0] ?? null;
@@ -111,9 +108,18 @@ export function SurroundBoard({
   if (waiting && !data) {
     return (
       <section className="panel surround" aria-label="周边商业生态">
-        <h2>周边商业生态</h2>
+        <h2>客群池</h2>
         <div className="eco-skeleton" />
-        <p className="quiet">正在把这一圈的竞品、美业和交通铺开。</p>
+        <p className="quiet">正在读取高德返回的周边点。</p>
+      </section>
+    );
+  }
+  if (data?.unavailable || data?.source === "none" || (data && data.pois.length === 0 && data.source !== "amap")) {
+    return (
+      <section className="panel surround" aria-label="客群池">
+        <h2>客群池</h2>
+        <p>{data.note}</p>
+        <p className="quiet">接通高德后，这里只列出 500 米、1 公里、3 公里内返回的写字楼、公寓、商场、高校、地铁公交停车和美甲美睫店，以及直线距离。</p>
       </section>
     );
   }
@@ -132,13 +138,13 @@ export function SurroundBoard({
   }
 
   const nearest = competitors[0];
-  const sourceLabel = data.source === "amap" ? "高德周边" : data.source === "mixed" ? "高德 + 示例" : "示例分布";
+  const sourceLabel = "高德周边";
 
   return (
     <section className="panel surround" aria-label="周边商业生态">
       <div className="section-head">
         <div>
-          <h2>周边商业生态</h2>
+          <h2>客群池 · 高德实测</h2>
           <p>
             {data.center} · {sourceLabel}
             {waiting ? " · 更新中" : ""}
@@ -210,43 +216,6 @@ export function SurroundBoard({
           })}
         </div>
       </div>
-      <h3>竞品价格带</h3>
-      <p className="deal">{opportunity(bands, competitors.length)}</p>
-      <div className="band-stack" aria-hidden="true">
-        {bands.map((item) => (
-          <span key={item.band} style={{ width: `${Math.max(item.share * 100, item.count > 0 ? 4 : 0)}%`, background: bandColor(item.band) }} />
-        ))}
-      </div>
-      <div className="band-list">
-        {bands.map((item) => (
-          <div key={item.band}>
-            <span>
-              <i style={{ background: bandColor(item.band) }} />
-              {item.label}
-            </span>
-            <b>
-              {item.count} 家 · {Math.round(item.share * 100)}%
-            </b>
-            <em className={item.gap ? "gap" : item.crowded ? "crowded" : item.count === 0 ? "none" : ""}>
-              {item.gap ? "空位" : item.crowded ? "偏挤" : item.count === 0 ? "没有" : "有店"}
-            </em>
-          </div>
-        ))}
-      </div>
-      <h3>客流时段</h3>
-      <p className="quiet">年轻女性活跃度按商圈类型估算，不是闸机客流。三个时段都要去踩。</p>
-      <div className="heat-list">
-        {data.heat.map((item) => (
-          <div key={item.period}>
-            <span>{item.period}</span>
-            <div className="track" aria-hidden="true">
-              <div className={item.score >= 75 ? "fill" : item.score >= 55 ? "fill mid" : "fill low"} style={{ width: `${item.score}%` }} />
-            </div>
-            <b>{item.level}</b>
-            <p>{item.note}</p>
-          </div>
-        ))}
-      </div>
       <h3>周边明细</h3>
       <div className="types" role="tablist" aria-label="周边分类">
         {GROUP_TABS.map((item) => {
@@ -282,10 +251,7 @@ export function SurroundBoard({
               <strong>{item.name}</strong>
               <small>
                 {item.subtype} · {item.distance} 米 · 步行约 {item.minutes} 分钟
-                {item.origin === "sample" && data.source !== "sample" ? " · 示例" : ""}
-                {item.band ? ` · ${item.band}` : ""}
-                {item.deal ? ` · 团购${item.deal}` : ""}
-                {item.ticket ? ` · 预估客单 ${item.ticket} 元` : ""}
+                {item.origin === "amap" ? " · 高德" : ""}
               </small>
             </span>
           </button>
@@ -310,13 +276,7 @@ function PoiCard({ poi }: { poi: SurroundPoi | null }) {
       <p className="num">
         {poi.distance} 米 · 步行约 {poi.minutes} 分钟
       </p>
-      {poi.ticket ? (
-        <p>
-          预估客单 {poi.ticket} 元 · {poi.band} · 团购{poi.deal}
-        </p>
-      ) : null}
       <p className="quiet">{poi.note}</p>
-      {poi.origin === "sample" ? <p className="quiet">位置是示例排布。</p> : <p className="quiet">位置来自高德周边检索。</p>}
     </article>
   );
 }
@@ -355,8 +315,3 @@ function placeDots(pois: SurroundPoi[], radius: number): { poi: SurroundPoi; x: 
   return placed;
 }
 
-function bandColor(band: SurroundPoi["band"]): string {
-  if (band === "引流") return "#c48b84";
-  if (band === "高端") return "#6e2436";
-  return "#b4334e";
-}

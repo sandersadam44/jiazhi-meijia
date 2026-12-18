@@ -22,7 +22,7 @@ export function buildReport(input: {
     `# 甲址选址简报 · ${place}`,
     "",
     `- 生成时间：${stamp}`,
-    `- 数据口径：${input.meta.amapConfigured ? "高德优先，失败回退示例数据" : "示例数据模式"}。公开商圈名来自 Luoyun / 46319943/BusinessDistrict（Apache-2.0）。评分、竞品和租金是估算，不是实测。`,
+    `- 数据口径：${input.meta.amapConfigured ? "已配置高德，周边点只展示高德返回的名称和直线距离" : "未接通高德实测，只列公开商圈名录，不编造门店和画像"}。名录来自 Luoyun / 46319943/BusinessDistrict（Apache-2.0）。经营账来自填写的租金、客单和工位假设。`,
     `- 城市能级：${input.list.place.tierLabel}`,
     "",
   ];
@@ -30,32 +30,38 @@ export function buildReport(input: {
     lines.push(`> ${input.list.hint.title}`, `> ${input.list.hint.body}`, "");
   }
   lines.push("## 热门商圈", "");
-  lines.push("| 商圈 | 评分 | 评级 | 类型 | 竞品 | 参考月租 | 参考月净利 | 建议 |");
-  lines.push("| --- | ---: | --- | --- | ---: | --- | ---: | --- |");
+  lines.push("| 商圈 | 来源 | 片区 | 锚点 |");
+  lines.push("| --- | --- | --- | --- |");
   for (const circle of input.list.circles) {
-    lines.push(
-      `| ${circle.name} | ${circle.score} | ${circle.grade} | ${circle.type} | ${circle.competitors} | ${yuan(circle.rentMin)}–${yuan(circle.rentMax)} | ${wanYuan(circle.profit)} | ${circle.advice} |`,
-    );
+    lines.push(`| ${circle.name} | ${circle.provenance} | ${circle.grain} | ${circle.anchor ?? "无"} |`);
   }
   lines.push("", "## 候选点位对比", "");
   if (input.spots.length === 0) {
     lines.push("还没有保存对比点位。", "");
   } else {
-    lines.push("| 点位 | 总分 | 月租 | 日保本 | 占产能 | 月净利 | 回本 | 结论 |");
-    lines.push("| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |");
+    lines.push("| 点位 | 月租 | 客单 | 日保本（含水电） | 扣水电后净利 | 淡季净利 | 回本 |");
+    lines.push("| --- | ---: | ---: | ---: | ---: | ---: | --- |");
     for (const spot of input.spots) {
       const eco = spot.result.economics;
       lines.push(
-        `| ${spot.label} | ${spot.result.score} | ${yuan(spot.inputs.rent)} | ${eco.dailyBreakEven} 单 | ${percent(eco.capacityLoad)} | ${wanYuan(eco.expectedProfit)} | ${paybackLabel(eco.paybackMonths)} | ${spot.result.grade} |`,
+        `| ${spot.label} | ${yuan(spot.inputs.rent)} | ${yuan(spot.inputs.ticket)} | ${eco.dailyBreakEven} 单 | ${wanYuan(eco.expectedProfit)} | ${wanYuan(eco.slowProfit)} | ${paybackLabel(eco.paybackMonths)} |`,
       );
     }
     lines.push("");
     for (const spot of input.spots) {
+      const eco = spot.result.economics;
       lines.push(`### ${spot.label}`, "");
       lines.push(`- 位置：${placeLine(spot.place.province, spot.place.city, spot.place.district)}`);
       lines.push(`- 铺位：${spot.inputs.shopType}，${spot.inputs.area}㎡，${spot.inputs.techs} 位技师，客单 ${spot.inputs.ticket} 元`);
       lines.push(`- 初始投入：${spot.inputs.investment} 万元`);
-      lines.push(`- 建议极限月租：${yuan(spot.result.economics.suggestedMaxRent)} 元`);
+      lines.push(`- 成本比例：提成 ${percent(eco.commissionRate)}，平台 ${percent(eco.platformRate)}，品牌 ${percent(eco.brandRate)}，耗材 ${percent(eco.materialRate)}，店长及杂项 ${percent(eco.managerRate)}`);
+      lines.push(`- 变动成本率 ${percent(eco.variableRate)}，贡献率 ${percent(eco.contributionRate)}。最保守基准是变动 75%、贡献 25%、房租占 10% 时不含水电毛利率 15%。`);
+      lines.push(`- 预估月营收 ${yuan(eco.expectedRevenue)} 元。不含水电保本营业额 ${yuan(eco.breakEvenRevenueExUtility)} 元；含预估水电 ${yuan(eco.breakEvenRevenue)} 元。`);
+      lines.push(`- 建议极限月租（营收的 10%）：${yuan(eco.suggestedMaxRent)} 元。当前房租占比 ${percent(eco.rentRatio)}。`);
+      lines.push(`- 营业额拆解：`);
+      for (const line of eco.lines) {
+        lines.push(`  - ${line.label}：${percent(line.rate)}，${yuan(line.amount)} 元`);
+      }
       lines.push(`- 经营建议：${spot.result.advice}`);
       if (spot.result.warnings.length > 0) {
         lines.push(`- 预警：${spot.result.warnings.map((item) => `${item.level === "red" ? "红线" : "关注"}·${item.title}`).join("；")}`);
@@ -78,8 +84,8 @@ export function buildReport(input: {
     lines.push("");
   }
   lines.push("## 口径", "");
-  lines.push("评分权重：女性目标客群密度 25%，美业与时尚聚集度 20%，美甲竞品格局 20%，商业载体与交通 15%，消费力匹配度 10%，租金性价比 10%。");
-  lines.push("保本按 26 个营业日、耗材 10%、技师提成 30%、底薪 2500 元/人估算。租金和客流都是模型参考，签约前以实报价和实地踩点为准。");
+  lines.push("保本按营业额扣点：美甲师提成 50%，平台综合抽点 7%，品牌方抽点默认 10%（5%–10%），耗材默认 3%（2.5%–3%），店长分润及杂项默认 5%。最保守变动成本 75%，贡献率 25%。房租占营收 10% 时，不含水电毛利率 15%。水电物业另计。日保本 =（月租 + 月水电）÷ 贡献率 ÷ 30 ÷ 客单价。月营收 = 人数 × 每人每天单量 × 26 个营业日 × 客单，这是工位假设。淡季按单量下降 30% 再算一遍净利润。");
+  lines.push("没有女性客群指数、客流热力或预估竞品客单。美团/抖音数字只来自报告里另行录入的实况；未录入则不下竞品结论。");
   lines.push("");
   return lines.join("\n");
 }

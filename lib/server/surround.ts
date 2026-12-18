@@ -1,17 +1,17 @@
 import { canSpendAmap } from "./access";
 import { liveSurround } from "../surround-live";
-import { buildSample } from "../surround-sample";
-import type { SurroundReport } from "../surround-view";
+import { unavailableSurround, type SurroundReport } from "../surround-view";
 import type { Baseline } from "../types";
 
 export async function resolveSurround(request: Request, baseline: Baseline): Promise<SurroundReport> {
-  const sample = buildSample(baseline);
-  if (!(await canSpendAmap(request))) return sample;
+  if (!(await canSpendAmap(request))) return unavailableSurround(baseline.name);
   try {
     const live = await liveSurround(baseline);
-    if (!live) return { ...sample, fallback: "amap_failed" };
+    if (!live) {
+      return unavailableSurround(baseline.name, "高德这次没有返回可核实的周边点，所以不展示门店列表，也不编造数量。");
+    }
     return live;
   } catch {
-    return { ...sample, fallback: "amap_failed" };
+    return unavailableSurround(baseline.name, "高德周边检索没有完成，不编造门店和画像。");
   }
 }
